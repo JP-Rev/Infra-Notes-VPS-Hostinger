@@ -17,8 +17,9 @@ Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) ac
 
 ## Documentos
 
-- [`vps/servidor-base.md`](vps/servidor-base.md) — datos base del VPS: sistema operativo, Docker, estructura de carpetas, Nginx y seguridad.
+- [`vps/servidor-base.md`](vps/servidor-base.md) — datos base del VPS: sistema operativo, Docker, estructura de carpetas, Nginx, herramientas de administración y seguridad.
 - [`proyectos/facturacion-web.md`](proyectos/facturacion-web.md) — infraestructura conocida del proyecto Facturacion-Web (primer proyecto migrado al VPS).
+- [`proyectos/facturacion-web-pendientes.md`](proyectos/facturacion-web-pendientes.md) — pendientes de Facturacion-Web: dominio, HTTPS, rutas por cliente, backups.
 
 ## Proyectos alojados
 
@@ -27,3 +28,15 @@ Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) ac
 | Facturacion-Web | `/srv/docker/facturacion-web` | Migrado y operativo — ver [detalle](proyectos/facturacion-web.md) |
 
 Al incorporar nuevos proyectos al VPS, documentarlos con el mismo esquema en `proyectos/<nombre-proyecto>.md` y agregarlos a esta tabla.
+
+## Herramientas de administración
+
+Además de las apps, este repo guarda el `docker-compose.yml` de las herramientas administrativas del VPS. Por ahora todas se acceden **solo por túnel SSH** (sin dominio/HTTPS todavía, ver [pendientes](proyectos/facturacion-web-pendientes.md)):
+
+| Herramienta | Alcance | Compose |
+|---|---|---|
+| Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) |
+| File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) |
+| CloudBeaver | Base SQLite de Facturacion-Web | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) |
+
+Instrucciones de despliegue en el VPS: ver sección 8 de [`vps/servidor-base.md`](vps/servidor-base.md).

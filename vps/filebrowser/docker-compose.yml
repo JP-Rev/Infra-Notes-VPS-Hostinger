@@ -1,0 +1,30 @@
+# File Browser — explorador de archivos web con acceso a /srv completo
+# (todos los proyectos: código, storage persistente, backups, scripts).
+#
+# Acceso: SOLO por túnel SSH, no se publica en Nginx ni en la IP pública.
+#   ssh -L 8080:127.0.0.1:8080 root@179.198.127.11
+#   luego abrir http://127.0.0.1:8080 en el navegador local
+#
+# Usuario/clave por defecto: admin / admin.
+# IMPORTANTE: cambiar la contraseña en el primer login. Esta herramienta
+# tiene acceso a TODO /srv, incluidos certificados, claves privadas
+# (.pem) y storage de clientes de facturacion-web. Nunca exponerla sin
+# el túnel SSH mientras no haya HTTPS + autenticación reforzada.
+#
+# Ver vps/servidor-base.md, sección "Herramientas de administración".
+
+services:
+  filebrowser:
+    image: filebrowser/filebrowser:latest
+    container_name: filebrowser
+    restart: unless-stopped
+    user: "0:0"
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - /srv:/srv
+      - filebrowser_database:/database
+
+volumes:
+  filebrowser_database:
+    name: filebrowser_database

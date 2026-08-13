@@ -2,7 +2,7 @@
 
 Estado de instalación y migración al VPS al 13 de agosto de 2026. Documento de contexto para administración del proyecto o para entregar a otra IA/administrador.
 
-> Ver también [`../vps/servidor-base.md`](../vps/servidor-base.md) para los datos generales del VPS (sistema operativo, Docker, Nginx, seguridad).
+> Ver también [`../vps/servidor-base.md`](../vps/servidor-base.md) para los datos generales del VPS (sistema operativo, Docker, Nginx, seguridad) y [`facturacion-web-pendientes.md`](facturacion-web-pendientes.md) para las tareas pendientes (dominio, HTTPS, rutas por cliente, backups).
 
 ## 1. Ubicación y repositorio
 
@@ -94,7 +94,16 @@ location = /index.html {
 
 `/api/` se envía al backend (`127.0.0.1:4000`), `/` se envía al frontend (`127.0.0.1:3007`), e `/index.html` se sirve con cabeceras no-cache para reducir problemas de assets antiguos después de un despliegue.
 
-## 7. Comprobaciones realizadas (post-migración)
+## 7. CloudBeaver (acceso a la base de datos)
+
+Se agregó CloudBeaver como cliente web de base de datos, exclusivo para este proyecto. Compose: [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-web-cloudbeaver/docker-compose.yml).
+
+- Monta el volumen Docker **real** `facturacion-web_sqlite_data` (el mismo que usa `facturacion_server`/Prisma), en lectura/escritura — no es una copia.
+- Dentro del contenedor de CloudBeaver el archivo queda en `/db/facturacion-web/facturacion.db`.
+- Acceso **solo por túnel SSH** (mismo criterio que Portainer/File Browser, ver `../vps/servidor-base.md`): `ssh -L 8978:127.0.0.1:8978 root@179.198.127.11` y luego `http://127.0.0.1:8978`.
+- Al ser lectura/escritura sobre la base en producción, usarlo con cuidado: cualquier edición manual impacta datos reales. Ver pendientes de backups en [`facturacion-web-pendientes.md`](facturacion-web-pendientes.md).
+
+## 8. Comprobaciones realizadas (post-migración)
 
 - Frontend directo `http://127.0.0.1:3007` → HTTP 200.
 - Backend directo `http://127.0.0.1:4000` → Express responde; `/` raíz da 404 (esperado, no existe esa ruta).
@@ -103,11 +112,11 @@ location = /index.html {
 - `/api/clients` → HTTP 200 con datos reales de SQLite.
 - `docker compose logs` mostró Prisma conectado a `file:/data/facturacion.db` y API escuchando en el puerto 4000.
 
-## 8. Problema de caché/MIME resuelto
+## 9. Problema de caché/MIME resuelto
 
 Tras un `git pull` y rebuild apareció en el navegador: *"Expected a JavaScript-or-Wasm module script but the server responded with a MIME type of text/html"*. Causa: un `index.html`/asset antiguo cacheado (el contenedor nuevo generaba un asset Vite con hash distinto, pero se servía correctamente). Solución: se agregó `no-cache` para `/index.html` en Nginx, manteniendo `location /` hacia el frontend.
 
-## 9. Flujo de actualización de la aplicación
+## 10. Flujo de actualización de la aplicación
 
 El `docker-compose.yml` tiene cambios específicos del VPS que no necesariamente existen en GitHub (puertos limitados a `127.0.0.1` y volumen SQLite `external`). Antes de un pull se usa `git stash` para preservarlos.
 
@@ -123,7 +132,7 @@ docker compose up -d --build
 
 Después de cada actualización conviene verificar `docker compose ps`, logs del server y frontend, `/api/clients` y un asset JavaScript.
 
-## 10. Comandos de diagnóstico recomendados
+## 11. Comandos de diagnóstico recomendados
 
 ```bash
 cd /srv/docker/facturacion-web
@@ -141,7 +150,7 @@ curl -I http://127.0.0.1:3007
 curl -i http://127.0.0.1/api/clients
 ```
 
-## 11. Mapa rápido
+## 12. Mapa rápido
 
 ```
 APP:              /srv/docker/facturacion-web
@@ -157,13 +166,13 @@ GIT:              JP-Rev/Facturacion-Web, rama main
 IP PÚBLICA:       179.198.127.11
 ```
 
-## 12. Backups heredados del servidor anterior
+## 13. Backups heredados del servidor anterior
 
 Antes de la migración existía un backup específico de Facturacion-Web: el script generaba un snapshot consistente de la SQLite activa mediante `sqlite3 .backup`, comprobaba `PRAGMA integrity_check`, actualizaba la copia de `data/facturacion.db` y comprimía `/srv/docker/facturacion-web` y `/srv/storage/clientes` en un archivo `.tar.zst`. Se verificó que certificados y comprobantes estaban dentro del backup.
 
 ⚠️ La configuración de backups del VPS nuevo debe revisarse/replicarse explícitamente — no debe asumirse que el cron del servidor anterior quedó instalado solo por haber migrado la aplicación.
 
-## 13. Arquitectura objetivo multiempresa
+## 14. Arquitectura objetivo multiempresa
 
 Intención futura: usar un dominio propio (ej. `frodosoft.com.ar`) y dar acceso a cada empresa mediante rutas como `/vanesarodriguez` o `/latranqueraverde`, reservando `/admin` para administración.
 
@@ -172,7 +181,7 @@ Intención futura: usar un dominio propio (ej. `frodosoft.com.ar`) y dar acceso 
 - Autorización en backend para impedir acceso cruzado entre empresas (el aislamiento de datos debe hacerse en backend, no solamente en la interfaz).
 - Nginx no necesitaría configuración individual por cliente: todas esas rutas pueden ir a la SPA React, que resuelve el slug.
 
-## 14. Advertencias críticas
+## 15. Advertencias críticas
 
 - ❌ No ejecutar `docker compose down -v` ni `docker volume rm facturacion-web_sqlite_data`: podría borrar la base de datos.
 - ❌ No reemplazar la SQLite activa por `/srv/docker/facturacion-web/data/facturacion.db` sin comprobar qué copia es la vigente.
@@ -181,7 +190,7 @@ Intención futura: usar un dominio propio (ej. `frodosoft.com.ar`) y dar acceso 
 - ⚠️ Antes de modificar `docker-compose.yml`, conservar las particularidades del VPS: loopback en puertos y volumen `external`.
 - ⚠️ Configurar y probar backups fuera del VPS para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.
 
-## 15. Estado actual resumido (13/08/2026)
+## 16. Estado actual resumido (13/08/2026)
 
 Facturacion-Web está migrada al VPS, los dos contenedores están operativos, la SQLite migrada es visible desde Prisma, `/srv/storage/clientes` está montado dentro del backend, Nginx sirve el frontend y enruta `/api` al backend, y el `git pull` desde GitHub funciona. El problema de caché de assets fue diagnosticado y corregido.
 

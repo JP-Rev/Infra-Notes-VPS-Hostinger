@@ -1,0 +1,34 @@
+# CloudBeaver — cliente web de base de datos, exclusivo para Facturacion-Web.
+#
+# Monta el volumen Docker REAL que usa la aplicación (facturacion-web_sqlite_data),
+# en lectura/escritura. Es la misma base que usa Prisma en facturacion_server:
+# cualquier cambio hecho desde CloudBeaver impacta la app en vivo.
+#
+# Dentro de este contenedor el archivo queda en:
+#   /db/facturacion-web/facturacion.db
+# (mismo archivo que en el host: /var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db)
+#
+# Acceso: SOLO por túnel SSH, no se publica en Nginx ni en la IP pública.
+#   ssh -L 8978:127.0.0.1:8978 root@179.198.127.11
+#   luego abrir http://127.0.0.1:8978 en el navegador local
+#
+# Al conectar en CloudBeaver: nueva conexión SQLite -> path /db/facturacion-web/facturacion.db
+#
+# Ver proyectos/facturacion-web-pendientes.md.
+
+services:
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: cloudbeaver_facturacion_web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8978:8978"
+    volumes:
+      - cloudbeaver_workspace:/opt/cloudbeaver/workspace
+      - facturacion-web_sqlite_data:/db/facturacion-web
+
+volumes:
+  cloudbeaver_workspace:
+    name: cloudbeaver_facturacion_web_workspace
+  facturacion-web_sqlite_data:
+    external: true

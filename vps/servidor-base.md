@@ -52,7 +52,29 @@ Sitios configurados en `/etc/nginx/sites-available/`:
 |---|---|
 | Facturacion-Web | `/etc/nginx/sites-available/facturacion-web` |
 
-## 5. Seguridad y exposición actual
+## 5. Herramientas de administración
+
+Se agregaron herramientas administrativas de uso general para todo el VPS. Mientras no haya dominio ni HTTPS configurados, **ninguna se publica en Nginx ni en la IP pública**: se acceden únicamente por túnel SSH (decisión deliberada, documentada acá para no olvidarla).
+
+| Herramienta | Compose | Puerto (loopback) | Acceso |
+|---|---|---|---|
+| Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | Gestión visual de Docker (todos los proyectos del VPS) |
+| File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | Explorador de archivos con acceso a `/srv` completo |
+
+Ejemplo de túnel para cualquiera de las dos (ajustar puerto):
+
+```bash
+ssh -L 9443:127.0.0.1:9443 root@179.198.127.11
+# luego abrir https://127.0.0.1:9443 en el navegador local
+```
+
+⚠️ File Browser tiene acceso a todo `/srv`, incluyendo certificados, claves privadas (`.pem`) y storage de clientes de Facturacion-Web. Cambiar la contraseña por defecto (`admin`/`admin`) en el primer login.
+
+CloudBeaver (base de datos de Facturacion-Web) se documenta aparte por ser específico de ese proyecto: ver [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) y [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
+
+Cuando se configure el dominio (ver pendientes de Facturacion-Web), evaluar exponer estas herramientas vía Nginx con subdominio/ruta + HTTPS + auth, en lugar de depender solo del túnel SSH.
+
+## 6. Seguridad y exposición actual
 
 - SSH escucha en el puerto 22 (acceso remoto confirmado).
 - UFW estaba **inactivo** durante las primeras comprobaciones — pendiente de endurecer.
@@ -60,9 +82,23 @@ Sitios configurados en `/etc/nginx/sites-available/`:
 - Los puertos internos de cada proyecto deben quedar vinculados a loopback (`127.0.0.1`), nunca expuestos directamente a Internet.
 - Los secretos (`JWT_SECRET`, credenciales de base de datos, tokens, etc.) deben mantenerse en archivos `.env` en el servidor y **nunca** incluirse en documentación compartida ni en repositorios.
 
-## 6. Pendientes generales del VPS
+## 7. Pendientes generales del VPS
 
 - Configurar dominio(s) y HTTPS (por ejemplo con Let's Encrypt / certbot).
 - Activar y configurar UFW (firewall).
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
 - Establecer backups externos verificables (no solo locales en `/srv/backups`), para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.
+- Cron de backups periódicos (base de datos + resto del servidor) — pendiente, ver [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
+
+## 8. Cómo desplegar las herramientas de este repo en el VPS
+
+Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, File Browser, CloudBeaver). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
+
+```bash
+git clone https://github.com/JP-Rev/Infra-Notes-VPS-Hostinger /srv/infra-notes
+cd /srv/infra-notes/vps/portainer && docker compose up -d
+cd /srv/infra-notes/vps/filebrowser && docker compose up -d
+cd /srv/infra-notes/proyectos/facturacion-web-cloudbeaver && docker compose up -d
+```
+
+Para actualizar más adelante: `cd /srv/infra-notes && git pull`.

@@ -1,0 +1,23 @@
+# Portainer CE — administración visual de Docker para todo el VPS.
+#
+# Acceso: SOLO por túnel SSH, no se publica en Nginx ni en la IP pública.
+#   ssh -L 9443:127.0.0.1:9443 root@179.198.127.11
+#   luego abrir https://127.0.0.1:9443 en el navegador local
+#   (certificado autofirmado: el navegador va a advertir, es esperado)
+#
+# Ver vps/servidor-base.md, sección "Herramientas de administración".
+
+services:
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9443:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+
+volumes:
+  portainer_data:
+    name: portainer_data
