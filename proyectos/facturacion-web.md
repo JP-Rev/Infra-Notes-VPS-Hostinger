@@ -82,9 +82,6 @@ Dos sitios sirven Facturacion-Web ahora:
 **`facturacion-web`** (`/etc/nginx/sites-available/facturacion-web`, `server_name _;` catch-all — atiende la IP pública directa. Copia versionada: [`../nginx/facturacion-web-catchall.conf`](../nginx/facturacion-web-catchall.conf). Hasta el 17/08 también tenía las rutas legacy `/kinetic/Prueba/` y `/kinetic/VanesaRodriguez/`; se sacaron una vez confirmado que `kinetic.frodosoft.com.ar` funcionaba — ver `../proyectos/kinetic.md` sección 10):
 
 ```nginx
-location /api/ {
-    proxy_pass http://127.0.0.1:4000;
-}
 location / {
     proxy_pass http://127.0.0.1:3007;
 }
@@ -94,9 +91,9 @@ location = /index.html {
 }
 ```
 
-**`app-frodosoft`** (`/etc/nginx/sites-available/app-frodosoft`, `server_name app.frodosoft.com.ar;` — copia versionada en [`../nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf)): mismas tres rutas, bajo el subdominio propio con HTTPS vía Cloudflare (modo Flexible). Este es el que hay que usar de acá en más; el catch-all queda como acceso legacy por IP.
+**`app-frodosoft`** (`/etc/nginx/sites-available/app-frodosoft`, `server_name app.frodosoft.com.ar;` — copia versionada en [`../nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf)): mismas rutas, bajo el subdominio propio con HTTPS vía Cloudflare (modo Flexible). Este es el que hay que usar de acá en más; el catch-all queda como acceso legacy por IP.
 
-`/api/` se envía al backend (`127.0.0.1:4000`), `/` se envía al frontend (`127.0.0.1:3007`), e `/index.html` se sirve con cabeceras no-cache para reducir problemas de assets antiguos después de un despliegue.
+⚠️ **Ya no hay `location /api/` apuntando a `127.0.0.1:4000`** (corregido 17/08): desde el split multiempresa, `server` no publica ningún puerto al host (mismo criterio que Kinetic). Todo, incluido `/api/`, va al `client` (`127.0.0.1:3007`), cuyo `nginx.conf` interno reenvía `/api/` a `server:4000` por la red interna de Docker. Un `location /api/` propio en el Nginx del host causaba `502` (le pegaba a un puerto que ya no existe) — así se detectó este bug.
 
 ## 7. CloudBeaver (acceso a la base de datos)
 
