@@ -20,19 +20,18 @@ Portainer/File Browser/CloudBeaver ya NO están pendientes de esto — quedaron 
 
 ## 2. Rutas por cliente (`/<slug>`) dentro de app.frodosoft.com.ar
 
-Diseño acordado (ver `facturacion-web.md` sección 14, "Arquitectura objetivo multiempresa"):
+**Superado por la decisión del 17/08** (ver `facturacion-web.md` sección 14 y `../plan-multiempresa-y-backups.md` sección 2): el diseño de esta sección (una sola app + una base compartida, con slug y guard de backend para aislar) quedó reemplazado por el **modelo Kinetic** — un stack Docker y una SQLite físicamente separada por empresa. Se deja el texto original tachado como referencia histórica; el diseño y el estado real están en `../plan-multiempresa-y-backups.md` sección 2.
 
-- Una sola aplicación y una base multiempresa (ya existe: `Emitter` en la SQLite representa a cada empresa/cliente) — que además se va a desglosar en una DB por empresa (ver `../plan-multiempresa-y-backups.md` sección 2).
-- Cada empresa tiene un **slug** único, por ejemplo `vanesarodriguez`, `latranqueraverde`.
-- Rutas públicas: `app.frodosoft.com.ar/<slug>` para cada cliente, `app.frodosoft.com.ar/admin` para administración.
-- El aislamiento real de datos entre clientes **debe hacerse en el backend** (autorización por `Emitter`/slug en cada request), no solo ocultando rutas en el frontend.
+- ~~Una sola aplicación y una base multiempresa (ya existe: `Emitter` en la SQLite representa a cada empresa/cliente).~~
+- ~~Cada empresa tiene un **slug** único, por ejemplo `vanesarodriguez`, `latranqueraverde`.~~ El slug pasó a ser puramente un concepto de deploy (nombre de carpeta/contenedor/ruta de Nginx), no un campo en la base — no hizo falta agregarlo a `Emitter`.
+- Rutas públicas: siguen siendo `app.frodosoft.com.ar/<slug>` por empresa (esto no cambió), pero cada `/<slug>/` apunta a un contenedor y una base distintos, no a un filtro dentro de la misma app.
+- ~~El aislamiento real de datos entre clientes debe hacerse en el backend (autorización por `Emitter`/slug en cada request).~~ El aislamiento ahora es físico (proceso y base de datos distintos por empresa) — no hace falta ningún guard/middleware de autorización cruzada en el código.
 
-### Pendiente concreto
+### Estado real (post-17/08)
 
-- Definir el campo `slug` en `Emitter` (si no existe todavía) y garantizar que sea único.
-- Middleware/guard en el backend que resuelva el slug de la URL y valide que el usuario autenticado pertenece a ese `Emitter` antes de servir cualquier dato.
-- Página de login/selector que redirija a `/<slug>` según el emisor del usuario.
-- Esto es trabajo de aplicación (código), no de infraestructura del VPS — se resuelve en el repo `JP-Rev/Facturacion-Web`, no en este.
+- Implementado en el repo `Facturacion-Web` (rama `claude/facturacion-web-repo-connection-xzikh7`): `clientes/_template/` + `clientes/VanesaRodriguez/`. Ver detalle en `../plan-multiempresa-y-backups.md` sección 2.4-2.7.
+- Pendiente: ejecutar el cutover real de Vanesa en el VPS (runbook en `../plan-multiempresa-y-backups.md` sección 2.6) y, cuando exista una segunda empresa, agregar su `location /<slug>/` en `app-frodosoft.conf` (runbook en sección 2.7 del mismo documento).
+- La "página de login/selector que redirija a `/<slug>`" ya no aplica tal cual — cada deploy solo sirve a su propia empresa, no hay selector cruzado dentro de una misma sesión.
 
 ## 3. Backups automáticos (cron)
 
@@ -57,7 +56,7 @@ CloudBeaver (ver [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-
 |---|---|
 | DNS `app.frodosoft.com.ar` en Cloudflare | No iniciado |
 | Server block de Nginx para el subdominio | No iniciado — ver sección 1 |
-| Slug + aislamiento backend multiempresa | No iniciado — trabajo de código en `Facturacion-Web` |
-| Split de DB (una por empresa) | No iniciado — ver `../plan-multiempresa-y-backups.md` sección 2 |
+| Slug + aislamiento backend multiempresa | Superado por el modelo Kinetic (aislamiento físico, no hace falta código de guard) — ver sección 2 |
+| Split de DB (una por empresa) | Código implementado en `Facturacion-Web`; falta ejecutar el cutover real en el VPS — ver `../plan-multiempresa-y-backups.md` sección 2.6 |
 | Cron de backups (DB + servidor) | No iniciado — se define más adelante |
 | HTTPS para Portainer/File Browser/CloudBeaver | Puertos dedicados + Basic Auth ya activos; falta HTTPS (ver `../vps/servidor-base.md` sección 5) |

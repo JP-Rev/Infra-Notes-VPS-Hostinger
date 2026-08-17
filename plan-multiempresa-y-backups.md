@@ -73,21 +73,109 @@ Por cada `Emitter` de la base compartida:
 5. **Mover el storage** de esa empresa (`certificados/`, `comprobantes/`) de `/srv/storage/frodosoft/<carpeta_vieja>/` a `/srv/storage/frodosoft/<slug>/` (ver sección 3 para el rename general de `clientes` → `frodosoft`).
 6. **No borrar la base compartida** hasta validar TODAS las empresas migradas y tener backup — queda como fallback de lectura.
 
-### 2.4 Esto es trabajo de código, no solo de infra
+### 2.4 Esto es trabajo de código, no solo de infra — actualizado 17/08, ya implementado
 
-El split de la base, el cambio de arquitectura del backend (`server` sin publicar puerto, resolución de la DB propia por proceso) y el script de migración final viven en el repo `JP-Rev/Facturacion-Web`, no en este repo de infraestructura. Este repo (`Infra-Notes-VPS-Hostinger`) documenta el diseño acordado y el resultado final (como ya hace con Kinetic), pero el código (Prisma, rutas, Dockerfile) hay que tocarlo en el otro repo — necesita agregar ese repo a la sesión para trabajarlo.
+Se agregó el repo `JP-Rev/Facturacion-Web` a una sesión de Claude y se implementó el split (rama `claude/facturacion-web-repo-connection-xzikh7`, pusheada). Resultado, confirmado contra el código real de Kinetic antes de escribirlo (no es una suposición):
+
+- **No hizo falta "resolución de la DB propia por proceso" como código nuevo.** No hay routing dinámico ni un Prisma Client por tenant dentro de un mismo proceso — cada empresa es simplemente un `docker-compose` distinto con su propio `DATABASE_URL` fijo por variable de entorno, exactamente como ya hace Kinetic. El único código nuevo real fue `client/vite.config.js` → `base: './'` (paths de assets relativos, necesario para servir bajo `/<slug>/`).
+- **No hizo falta agregar `slug` a `Emitter` en el schema de Prisma.** El slug es puramente un concepto de deploy/URL (nombre de la carpeta en `clientes/<slug>/`, nombre del contenedor, el `location` de Nginx) — la app dentro de cada contenedor nunca necesita saber "cuál es mi slug" porque solo ve su propia empresa. Si en el futuro se arma un panel de administración central que liste empresas, ahí sí podría hacer falta, pero no para que el split funcione.
+- **`server/src/clientStorage.js` no se tocó.** `resolveClientStorageDir()` ya resolvía dinámicamente por prefijo de CUIT dentro de `CLIENT_STORAGE_ROOT`; al montar en el bind mount de cada contenedor solo la carpeta de esa empresa, la resolución queda aislada sola.
+- **El script de partición de datos (sección 2.3) no hizo falta correrlo.** Sigue habiendo una sola empresa real (Vanesa) y su base ya vivía sola en su propio archivo desde el 17/08 (bind mount, ver sección 4 de este documento) — no hay datos de otra empresa mezclados que separar. El boceto de la sección 2.3 queda documentado por si alguna vez hace falta importar datos de un tercero a este modelo, pero no fue necesario para este split.
 
 ### 2.5 Checklist
 
 - [x] Decidir el modelo de contenedores — **uno por empresa, modelo Kinetic** (17/08, volumen esperado ~10 empresas).
 - [x] Decidir SQLite por bind mount (no volumen Docker nombrado) y rango de puertos (`3020+`).
-- [ ] Listar los `Emitter` actuales en la base compartida y asignarles slug (`sqlite3 ... "SELECT id, name FROM Emitter;"`).
-- [ ] Agregar campo `slug` único a `Emitter` en el schema de Prisma (repo `Facturacion-Web`).
-- [ ] Escribir y probar el script de partición de datos por empresa (boceto en sección 2.3).
-- [ ] Adaptar Dockerfile/compose del repo `Facturacion-Web` al modelo por cliente (`clientes/_template/`, como Kinetic).
-- [ ] Nuevo esquema de Nginx: `location /<slug>/` por empresa en `nginx/app-frodosoft.conf`, como Kinetic.
-- [ ] Migrar storage de clientes (ver sección 3).
-- [ ] Dar de baja la base compartida solo después de validar que las nuevas bases por empresa están completas y con backup.
+- [x] ~~Listar los `Emitter` actuales... asignarles slug~~ — no aplica, sigue habiendo una sola empresa real (Vanesa) y no hace falta el campo en la DB (ver 2.4).
+- [x] ~~Agregar campo `slug` único a `Emitter`~~ — no aplica, ver 2.4.
+- [x] ~~Escribir y probar el script de partición de datos~~ — no aplica todavía, no hay datos mezclados que separar (ver 2.4).
+- [x] Adaptar Dockerfile/compose del repo `Facturacion-Web` al modelo por cliente — hecho: `clientes/_template/` (parametrizado) + `clientes/VanesaRodriguez/` (mismos nombres/puertos que el compose viejo, para cutover de bajo riesgo). `docker-compose.yml` de raíz eliminado.
+- [ ] Nuevo esquema de Nginx: `location /<slug>/` por empresa en `nginx/app-frodosoft.conf`, como Kinetic — **no aplica todavía a Vanesa** (sigue sirviendo la raíz de `app.frodosoft.com.ar`, no necesita prefijo al ser la única empresa); se activa recién con la segunda empresa.
+- [x] Migrar storage de clientes — ya hecho el 17/08 (ver sección 3), antes de este split de código.
+- [ ] Ejecutar el cutover real en el VPS (server viejo → `clientes/VanesaRodriguez/`) — ver runbook nuevo en sección 2.6. **No ejecutado todavía.**
+- [ ] Dar de baja la base compartida (volumen `facturacion-web_sqlite_data`) solo después de validar el cutover y tener backup — sigue de respaldo, no tocar.
+
+### 2.6 Runbook: cutover de Vanesa en el VPS
+
+Bajo riesgo: nombres de contenedor, puertos y el path de la SQLite quedan **idénticos** a los actuales (el bind mount del 17/08 no se mueve) — Nginx no debería necesitar ningún cambio.
+
+```bash
+cd /srv/docker/facturacion-web
+
+# 1. Parar el stack viejo (sin -v: no tocar volumenes ni bind mounts)
+docker compose ps
+docker compose down
+
+# 2. Traer el codigo nuevo
+git pull origin main
+# el docker-compose.yml de raiz ya no existe en el repo -- normal, se reemplaza por clientes/VanesaRodriguez/
+
+# 3. Crear el .env de la empresa (no viene en el repo, es igual a como era server/.env)
+cp clientes/_template/.env.example clientes/VanesaRodriguez/.env
+# completar clientes/VanesaRodriguez/.env con el JWT_SECRET actual (no generar uno nuevo,
+# invalidaria sesiones existentes) y ARCA_ENV=prod
+
+# 4. Levantar el stack nuevo
+cd clientes/VanesaRodriguez
+docker compose up -d --build
+
+# 5. Verificar que quedo igual que antes
+docker compose ps
+docker compose logs --tail=100 server
+curl -I http://127.0.0.1:4000
+curl -I http://127.0.0.1:3007
+curl -I https://app.frodosoft.com.ar
+curl -i https://app.frodosoft.com.ar/api/clients
+```
+
+Si algo falla: el volumen viejo `facturacion-web_sqlite_data` sigue existiendo de respaldo (congelado desde el 17/08) y `/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/` no se tocó en este cutover — solo cambia desde qué carpeta se levanta el contenedor. Después de confirmar que anda, el flujo de actualización pasa a ser `cd clientes/VanesaRodriguez && docker compose up -d --build` tras cada `git pull` (ver `CLAUDE.md` de `Facturacion-Web`), y el `git stash` de `docker-compose.yml` que documentaba `facturacion-web.md` sección 10 deja de hacer falta para este proyecto (ya no queda ningún volumen `external: true` que preservar).
+
+### 2.7 Runbook: agregar una empresa nueva
+
+Calcado del de Kinetic (`kinetic.md` sección 12), usando `clientes/_template/` del repo `Facturacion-Web`:
+
+```bash
+cd /srv/docker/facturacion-web
+cp -r clientes/_template clientes/NuevaEmpresa
+
+# Editar clientes/NuevaEmpresa/docker-compose.yml:
+#   - container_name: facturacion_SLUG_server / facturacion_SLUG_client -> nombre real
+#   - CUIT_SLUG en DATABASE_URL y en el bind mount -> ej. 20111222333_NuevaEmpresa
+#   - PORT del client -> siguiente puerto libre en el rango 3020+
+
+cp clientes/_template/.env.example clientes/NuevaEmpresa/.env
+# completar JWT_SECRET propio, ARCA_ENV
+
+mkdir -p /srv/storage/frodosoft/<CUIT>_NuevaEmpresa/{certificados,comprobantes,database}
+# subir certificado ARCA y clave privada a certificados/ antes de emitir el primer comprobante
+
+cd clientes/NuevaEmpresa
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=100 server
+curl http://127.0.0.1:<PORT>/    # responde el client (el server no publica puerto, por diseno)
+```
+
+Agregar en Nginx (`app-frodosoft.conf`, `server_name app.frodosoft.com.ar`):
+
+```nginx
+location /NuevaEmpresa/ {
+    proxy_pass http://127.0.0.1:<PORT>/;   # trailing slash -- stripea el prefijo
+    proxy_http_version 1.1;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_connect_timeout 60s;
+    proxy_send_timeout    300s;
+    proxy_read_timeout    300s;
+    client_max_body_size  50M;
+}
+```
+
+```bash
+nginx -t && systemctl reload nginx
+```
 
 ## 3. Reordenamiento de `/srv/storage`
 
