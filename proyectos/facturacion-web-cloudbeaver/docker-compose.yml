@@ -1,23 +1,26 @@
-# CloudBeaver — cliente web de base de datos, exclusivo para Facturacion-Web.
+# CloudBeaver — cliente web de base de datos, para Facturacion-Web, Vet-Admin
+# y Kinetic (cliente VanesaRodriguez).
 #
-# Monta por bind mount la carpeta REAL donde vive la base desde el 17/08/2026
-# (ver proyectos/facturacion-web.md seccion 3 — se paso de volumen Docker
-# nombrado a bind mount). Es la misma base que usa Prisma en facturacion_server:
-# cualquier cambio hecho desde CloudBeaver impacta la app en vivo.
+# Facturacion-Web: bind mount directo a la carpeta real desde el 17/08/2026
+#   (antes montaba el volumen Docker facturacion-web_sqlite_data, que quedo
+#   congelado sin escrituras nuevas cuando la app paso a bind mount — ver
+#   proyectos/facturacion-web.md seccion 3).
+# Vet-Admin: volumen Docker REAL que usa vetadmin_server (lectura/escritura).
+# Kinetic (VanesaRodriguez): bind mount de su carpeta real, en SOLO LECTURA
+#   (a diferencia de los otros dos, para no arriesgar la base de Kinetic
+#   desde aca).
 #
-# Dentro de este contenedor el archivo queda en:
+# Cualquier cambio hecho desde CloudBeaver en Facturacion-Web o Vet-Admin
+# impacta la app en vivo.
+#
+# Dentro de este contenedor los archivos quedan en:
 #   /db/facturacion-web/facturacion.db
-# (mismo archivo que en el host: /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db)
-#
-# Historial: hasta el 17/08 montaba el volumen Docker nombrado
-# facturacion-web_sqlite_data, que quedo congelado (sin escrituras nuevas)
-# cuando la app paso a bind mount. Este compose ya apunta al lugar correcto.
+#   /db/vet-admin/vetadmin.db
+#   /opt/cloudbeaver/sqlite/vanesarodriguez/kinetic.db  (Kinetic, solo lectura)
 #
 # Acceso: puerto dedicado + Basic Auth via Nginx (ver vps/servidor-base.md
 # seccion 5), puerto publico 8979. El "127.0.0.1:8978" de aca abajo es el
 # puerto interno que Nginx proxea, no pensado para acceso directo.
-#
-# Al conectar en CloudBeaver: nueva conexion SQLite -> path /db/facturacion-web/facturacion.db
 #
 # Ver proyectos/facturacion-web-pendientes.md.
 
@@ -31,7 +34,11 @@ services:
     volumes:
       - cloudbeaver_workspace:/opt/cloudbeaver/workspace
       - /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database:/db/facturacion-web
+      - vet-admin_sqlite_data:/db/vet-admin
+      - /srv/storage/kinetic/VanesaRodriguez/database:/opt/cloudbeaver/sqlite/vanesarodriguez:ro
 
 volumes:
   cloudbeaver_workspace:
     name: cloudbeaver_facturacion_web_workspace
+  vet-admin_sqlite_data:
+    external: true

@@ -68,7 +68,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 |---|---|---|---|
 | Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | `8443` |
 | File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | `8081` |
-| CloudBeaver (Facturacion-Web) | [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `127.0.0.1:8978` | `8979` |
+| CloudBeaver (Facturacion-Web + Vet-Admin + Kinetic/VanesaRodriguez) | [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `127.0.0.1:8978` | `8979` |
 
 Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (no está en este repo — nunca commitear ese archivo).
 

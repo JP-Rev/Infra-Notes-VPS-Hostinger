@@ -98,12 +98,13 @@ location = /index.html {
 
 ## 7. CloudBeaver (acceso a la base de datos)
 
-Se agregó CloudBeaver como cliente web de base de datos, exclusivo para este proyecto. Compose: [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-web-cloudbeaver/docker-compose.yml).
+CloudBeaver dejó de ser exclusivo de este proyecto: el mismo contenedor cubre también Vet-Admin y el cliente `VanesaRodriguez` de Kinetic (alguien lo fue sumando fuera de esta conversación; el repo ya refleja el estado real). Compose: [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-web-cloudbeaver/docker-compose.yml).
 
-⚠️ **Pendiente de actualizar (17/08):** el compose de CloudBeaver todavía monta el volumen Docker `facturacion-web_sqlite_data`, que quedó **congelado** desde el cambio a bind mount (sección 3) — CloudBeaver hoy muestra una foto vieja de la base, no la real. Hay que editar su `docker-compose.yml` para que monte `/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database` en vez del volumen nombrado, y volver a levantarlo.
-
-- Acceso **solo por túnel SSH** (mismo criterio que Portainer/File Browser, ver `../vps/servidor-base.md`): `ssh -L 8978:127.0.0.1:8978 root@179.198.127.11` y luego `http://127.0.0.1:8978`.
-- Al ser lectura/escritura sobre la base en producción, usarlo con cuidado: cualquier edición manual impacta datos reales. Ver pendientes de backups en [`facturacion-web-pendientes.md`](facturacion-web-pendientes.md).
+- Facturacion-Web: bind mount al path real (`/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database`), lectura/escritura — corregido 17/08, antes apuntaba al volumen viejo congelado.
+- Vet-Admin: volumen Docker real `vet-admin_sqlite_data`, lectura/escritura.
+- Kinetic (VanesaRodriguez): bind mount a `/srv/storage/kinetic/VanesaRodriguez/database`, **solo lectura**.
+- Acceso: puerto dedicado + Basic Auth vía Nginx (`8979`, ver `../vps/servidor-base.md` sección 5) — ya no es solo por túnel SSH.
+- Al ser lectura/escritura sobre las bases en producción (Facturacion-Web y Vet-Admin), usarlo con cuidado: cualquier edición manual impacta datos reales. Ver pendientes de backups en [`facturacion-web-pendientes.md`](facturacion-web-pendientes.md).
 
 ## 8. Comprobaciones realizadas (post-migración)
 
@@ -189,7 +190,7 @@ Dominio ya resuelto: `app.frodosoft.com.ar` (ver sección 6). Cuando haya una se
 - ❌ No perder `/srv/storage/frodosoft`: allí están certificados, claves privadas, comprobantes **y ahora la base de datos activa** (`27345468272_Vanesa_Rodriguez/database/facturacion.db`).
 - ❌ No subir `.env`, `privada.pem`, certificados, tickets WSAA ni secretos a GitHub.
 - ⚠️ Antes de modificar `docker-compose.yml`, conservar las particularidades del VPS: loopback en puertos, bind mount único a `/srv/storage/frodosoft`.
-- ⚠️ CloudBeaver todavía apunta al volumen viejo (congelado) — ver sección 7, pendiente de re-apuntar al bind mount nuevo.
+- ✅ CloudBeaver ya apunta al bind mount nuevo (corregido 17/08) — ver sección 7.
 - ⚠️ Configurar y probar backups fuera del VPS para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez — ver `../plan-multiempresa-y-backups.md` sección 6.
 
 ## 16. Estado actual resumido (17/08/2026)
@@ -198,7 +199,6 @@ Facturacion-Web migrada al VPS y operativa. Cambios del 17/08: subdominio propio
 
 ### Pendientes
 
-- Re-apuntar CloudBeaver al bind mount nuevo (sección 7).
 - Implementar el split de DB a modelo Kinetic — ver `../plan-multiempresa-y-backups.md` sección 2.
 - Endurecer seguridad del VPS (SSH, ver `../vps/servidor-base.md`).
 - Establecer backups externos verificables.
