@@ -77,7 +77,7 @@ Contiene material sensible: certificados y **claves privadas**, y ahora también
 
 Dos sitios sirven Facturacion-Web ahora:
 
-**`facturacion-web`** (`/etc/nginx/sites-available/facturacion-web`, `server_name _;` catch-all — atiende la IP pública directa y sigue conviviendo con las rutas legacy `/kinetic/...`):
+**`facturacion-web`** (`/etc/nginx/sites-available/facturacion-web`, `server_name _;` catch-all — atiende la IP pública directa. Copia versionada: [`../nginx/facturacion-web-catchall.conf`](../nginx/facturacion-web-catchall.conf). Hasta el 17/08 también tenía las rutas legacy `/kinetic/Prueba/` y `/kinetic/VanesaRodriguez/`; se sacaron una vez confirmado que `kinetic.frodosoft.com.ar` funcionaba — ver `../proyectos/kinetic.md` sección 10):
 
 ```nginx
 location /api/ {

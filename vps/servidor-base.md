@@ -50,7 +50,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 
 | Sitio | Archivo de sitio | Sirve |
 |---|---|---|
-| `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Facturacion-Web (`/`, `/api/`) + Kinetic por path (`/kinetic/<slug>/`), todo bajo `server_name _;` (catch-all, sin dominio propio todavía) |
+| `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Facturacion-Web (`/`, `/api/`), `server_name _;` (catch-all, acceso legacy por IP directa). Hasta el 17/08 también tenía Kinetic por path (`/kinetic/<slug>/`) — se sacó al confirmarse el subdominio de Kinetic |
 | `admin-tools` | `/etc/nginx/sites-available/admin-tools` | Portainer/File Browser/CloudBeaver — ver sección 5 |
 | `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic por subdominio (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
 | `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin por subdominio (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |

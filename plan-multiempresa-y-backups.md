@@ -148,7 +148,7 @@ Checklist actualizado:
 - [x] SQLite de Facturacion-Web pasada de volumen Docker nombrado a bind mount (`/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db`) — paso previo al split, ver sección 2.
 - [x] Storage `clientes` → `frodosoft` renombrado (17/08) — ver sección 3, aunque falta terminar de aplicar el resto de esa sección (Vet-Admin todavía no tiene su carpeta de storage).
 - [x] CloudBeaver de Facturacion-Web re-apuntado al bind mount nuevo (dejó de mirar el volumen viejo congelado).
-- [ ] El archivo `/etc/nginx/sites-available/facturacion-web` sigue mezclando Facturacion-Web y Kinetic por path — cuando Facturacion-Web tenga su propio subdominio, evaluar sacar de ahí las rutas `/kinetic/...` legacy (dejarían de usarse si todo pasa a `kinetic.frodosoft.com.ar`).
+- [x] Las rutas legacy `/kinetic/Prueba/` y `/kinetic/VanesaRodriguez/` se sacaron del sitio `facturacion-web` (17/08) — ese sitio ya solo sirve Facturacion-Web, sin mezclar proyectos.
 - [ ] Proxyar en Cloudflare `frodosoft.com.ar` y `www.frodosoft.com.ar` (hoy "DNS only", exponen la IP real) — menor, no urgente.
 - [ ] Confirmar que ningún otro contenedor quedó publicado en `0.0.0.0` por error (repasar `docker ps` completo periódicamente).
 

@@ -43,13 +43,17 @@ El server **nunca se expone al host**. Solo el client Nginx sale al exterior con
 ## 5. Flujo de un request
 
 ```
-Browser → https://frodosoft.com.ar/kinetic/VanesaRodriguez/api/patients
-  → Nginx host (stripea /kinetic/VanesaRodriguez/ con trailing slash) → 127.0.0.1:3010/api/patients
-    → kinetic_vr_client (Nginx, puerto interno 80) → location /api/ → kinetic_vr_server:4000
-      → Express → SQLite /srv/storage/kinetic/VanesaRodriguez/database/kinetic.db
+Browser → https://kinetic.frodosoft.com.ar/VanesaRodriguez/api/patients
+  → Cloudflare (HTTPS, modo Flexible) → VPS puerto 80 (HTTP)
+    → Nginx host, sitio kinetic-frodosoft (server_name kinetic.frodosoft.com.ar)
+      → location /VanesaRodriguez/ (stripea el prefijo con trailing slash) → 127.0.0.1:3010/api/patients
+        → kinetic_vr_client (Nginx, puerto interno 80) → location /api/ → kinetic_vr_server:4000
+          → Express → SQLite /srv/storage/kinetic/VanesaRodriguez/database/kinetic.db
 ```
 
-**Clave del stripeo de path**: el `proxy_pass` del Nginx host usa trailing slash (`http://127.0.0.1:3010/`). Esto hace que Nginx quite el prefijo `/kinetic/VanesaRodriguez/` antes de pasarlo al contenedor. Sin el trailing slash, el path completo llegaría al contenedor Nginx y las rutas `/api/` no matchearían.
+**Clave del stripeo de path**: el `proxy_pass` del Nginx host usa trailing slash (`http://127.0.0.1:3010/`). Esto hace que Nginx quite el prefijo `/VanesaRodriguez/` antes de pasarlo al contenedor. Sin el trailing slash, el path completo llegaría al contenedor Nginx y las rutas `/api/` no matchearían.
+
+**Historial (hasta el 17/08/2026):** antes de tener subdominio propio, se accedía por `https://frodosoft.com.ar/kinetic/VanesaRodriguez/` (rutas `/kinetic/<slug>/` dentro del sitio catch-all compartido con Facturacion-Web). Esas rutas se sacaron del todo una vez que `kinetic.frodosoft.com.ar` quedó andando — ver sección 10.
 
 ## 6. Estructura del proyecto
 
@@ -117,13 +121,13 @@ client:
 
 ## 10. Nginx del host
 
-Archivo: `/etc/nginx/sites-enabled/facturacion-web` (server block del puerto 80)
+Archivo: `/etc/nginx/sites-available/kinetic-frodosoft` (`server_name kinetic.frodosoft.com.ar;`, puerto 80 — HTTPS lo termina Cloudflare, modo Flexible). Copia versionada: [`../nginx/kinetic-frodosoft.conf`](../nginx/kinetic-frodosoft.conf).
 
 Un `location` por cliente. **Trailing slash en proxy_pass** es obligatorio para stripear el prefijo:
 
 ```nginx
 # VanesaRodriguez — puerto 3010
-location /kinetic/VanesaRodriguez/ {
+location /VanesaRodriguez/ {
     proxy_pass http://127.0.0.1:3010/;   # <-- trailing slash stripea el prefijo
     proxy_http_version 1.1;
     proxy_set_header Host              $host;
@@ -137,13 +141,16 @@ location /kinetic/VanesaRodriguez/ {
 }
 ```
 
+**Historial:** hasta el 17/08/2026 el `location` de cada cliente vivía en el sitio catch-all `facturacion-web` (`/etc/nginx/sites-available/facturacion-web`, `server_name _;`) bajo el prefijo `/kinetic/<slug>/`. Ese sitio se usaba porque todavía no existía el subdominio propio. Una vez confirmado que `kinetic.frodosoft.com.ar` funcionaba, se sacaron esos dos `location /kinetic/Prueba/` y `/kinetic/VanesaRodriguez/` del sitio `facturacion-web` (quedaba redundante y confuso tener las mismas apps accesibles por dos rutas distintas) — ver `../nginx/facturacion-web-catchall.conf` para el estado actual de ese sitio.
+
 ## 11. Clientes activos
 
 | Slug | Puerto client | URL | DB |
 |---|---|---|---|
-| VanesaRodriguez | 3010 | `https://frodosoft.com.ar/kinetic/VanesaRodriguez/` | `/srv/storage/kinetic/VanesaRodriguez/database/kinetic.db` |
+| VanesaRodriguez | 3010 | `https://kinetic.frodosoft.com.ar/VanesaRodriguez/` | `/srv/storage/kinetic/VanesaRodriguez/database/kinetic.db` |
+| Prueba | 3011 | `https://kinetic.frodosoft.com.ar/Prueba/` | `/srv/storage/kinetic/Prueba/database/kinetic.db` |
 
-Próximos clientes: puertos 3011, 3012, etc.
+Próximos clientes: puerto 3012 en adelante.
 
 ## 12. Agregar un nuevo cliente
 
