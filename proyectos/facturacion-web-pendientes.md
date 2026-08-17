@@ -2,47 +2,29 @@
 
 Lista de tareas pendientes de infraestructura para Facturacion-Web, con el detalle necesario para no depender de memoria. Complementa [`facturacion-web.md`](facturacion-web.md).
 
-## 1. Configurar el dominio www.frodosoft.com.ar
+## 1. Configurar el subdominio frodosoft.frodosoft.com.ar
 
-Objetivo final: `https://www.frodosoft.com.ar` sirviendo Facturacion-Web, con rutas por cliente (`/cliente1`, `/cliente2`, ...) según la arquitectura multiempresa descrita en `facturacion-web.md` (sección 13).
+**Cambio de plan (17/08/2026):** en vez de servir Facturacion-Web directo en `www.frodosoft.com.ar`, se sigue el mismo esquema que ya se aplicó a Kinetic (ver `kinetic.md` y `nginx/kinetic-frodosoft.conf`): **un subdominio por app** — `frodosoft.frodosoft.com.ar` para Facturacion-Web/Frodosoft, `kinetic.frodosoft.com.ar` para Kinetic, `vetadmin.frodosoft.com.ar` para Vet-Admin — y dentro de cada subdominio, **una ruta por cliente** (`/<slug>`).
+
+Objetivo final: `https://frodosoft.frodosoft.com.ar/<slug>` sirviendo Facturacion-Web para cada empresa, según la arquitectura multiempresa descrita en `facturacion-web.md` (sección 14) y el split de base de datos de `../plan-multiempresa-y-backups.md`.
 
 ### Pasos
 
-1. **DNS.** En el proveedor donde está registrado `frodosoft.com.ar`, crear los registros:
-   - `A` — `frodosoft.com.ar` → `179.198.127.11`
-   - `A` — `www.frodosoft.com.ar` → `179.198.127.11`
+1. **DNS en Cloudflare.** Igual que se hizo para `kinetic.frodosoft.com.ar`: agregar un registro `A` — `frodosoft.frodosoft.com.ar` → `179.198.127.11`, **proxied** (nube naranja). Cloudflare termina el HTTPS (modo Flexible) — no hace falta certbot en el VPS para este subdominio.
 
-   Verificar propagación antes de seguir: `dig +short www.frodosoft.com.ar` debe devolver `179.198.127.11`.
+2. **Nginx.** Nuevo server block con `server_name frodosoft.frodosoft.com.ar;` escuchando en `:80` (mismo patrón que `nginx/kinetic-frodosoft.conf` de este repo), con los `location /<slug>/` una vez que exista más de un cliente, o `location /` mientras haya uno solo. Este bloque convive con el `server_name _;` catch-all existente sin pisarlo.
 
-2. **Actualizar el `server_name` de Nginx.** En `/etc/nginx/sites-available/facturacion-web`, agregar el dominio:
+3. **Confirmar.** `curl -I -H "Host: frodosoft.frodosoft.com.ar" http://127.0.0.1` debe dar `200` desde el VPS, y `https://frodosoft.frodosoft.com.ar` desde afuera una vez propagado el DNS.
 
-   ```nginx
-   server_name www.frodosoft.com.ar frodosoft.com.ar;
-   ```
+Portainer/File Browser/CloudBeaver ya NO están pendientes de esto — quedaron resueltos aparte con puertos dedicados + Basic Auth (ver `../vps/servidor-base.md` sección 5); ahí sí sigue pendiente sumarles HTTPS.
 
-   `nginx -t` y `systemctl reload nginx`.
+## 2. Rutas por cliente (`/<slug>`) dentro de frodosoft.frodosoft.com.ar
 
-3. **HTTPS con Let's Encrypt (certbot).**
+Diseño acordado (ver `facturacion-web.md` sección 14, "Arquitectura objetivo multiempresa"):
 
-   ```bash
-   apt install certbot python3-certbot-nginx
-   certbot --nginx -d www.frodosoft.com.ar -d frodosoft.com.ar
-   ```
-
-   `certbot` edita el sitio de Nginx automáticamente para servir HTTPS y redirigir HTTP → HTTPS, y deja instalada la renovación automática (`certbot renew` vía systemd timer — comprobar con `systemctl list-timers | grep certbot`).
-
-4. **Confirmar.** `curl -I https://www.frodosoft.com.ar` debe dar `200`, con certificado válido.
-
-Una vez con dominio y HTTPS activos, reevaluar si Portainer/File Browser/CloudBeaver pasan de "solo túnel SSH" a exponerse vía Nginx (subdominio o ruta, con autenticación).
-
-## 2. Rutas por cliente (`/cliente1`, `/cliente2`, ...)
-
-Diseño acordado (ver `facturacion-web.md` sección 13, "Arquitectura objetivo multiempresa"):
-
-- Una sola aplicación y una base multiempresa (ya existe: `Emitter` en la SQLite representa a cada empresa/cliente).
+- Una sola aplicación y una base multiempresa (ya existe: `Emitter` en la SQLite representa a cada empresa/cliente) — que además se va a desglosar en una DB por empresa (ver `../plan-multiempresa-y-backups.md` sección 2).
 - Cada empresa tiene un **slug** único, por ejemplo `vanesarodriguez`, `latranqueraverde`.
-- Rutas públicas: `www.frodosoft.com.ar/<slug>` para cada cliente, `www.frodosoft.com.ar/admin` para administración.
-- **Nginx no necesita config por cliente**: todas esas rutas caen en la misma SPA React (`location /` ya cubre cualquier subruta), que resuelve el slug en el frontend.
+- Rutas públicas: `frodosoft.frodosoft.com.ar/<slug>` para cada cliente, `frodosoft.frodosoft.com.ar/admin` para administración.
 - El aislamiento real de datos entre clientes **debe hacerse en el backend** (autorización por `Emitter`/slug en cada request), no solo ocultando rutas en el frontend.
 
 ### Pendiente concreto
@@ -73,8 +55,9 @@ CloudBeaver (ver [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-
 
 | Pendiente | Estado |
 |---|---|
-| DNS + dominio www.frodosoft.com.ar | No iniciado |
-| HTTPS (certbot) | No iniciado — depende del dominio |
+| DNS `frodosoft.frodosoft.com.ar` en Cloudflare | No iniciado |
+| Server block de Nginx para el subdominio | No iniciado — ver sección 1 |
 | Slug + aislamiento backend multiempresa | No iniciado — trabajo de código en `Facturacion-Web` |
+| Split de DB (una por empresa) | No iniciado — ver `../plan-multiempresa-y-backups.md` sección 2 |
 | Cron de backups (DB + servidor) | No iniciado — se define más adelante |
-| Exponer Portainer/File Browser/CloudBeaver vía Nginx | En espera de dominio + HTTPS; por ahora solo túnel SSH |
+| HTTPS para Portainer/File Browser/CloudBeaver | Puertos dedicados + Basic Auth ya activos; falta HTTPS (ver `../vps/servidor-base.md` sección 5) |

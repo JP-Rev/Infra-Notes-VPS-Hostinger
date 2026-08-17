@@ -8,7 +8,9 @@ Punto de partida al 17 de agosto de 2026: ya hay dominio (`frodosoft.com.ar`) fu
 |---|---|---|---|
 | **Kinetic** | ✅ Sí, real | Una SQLite **por cliente**, un stack Docker completo por cliente (`kinetic_<slug>_server` + `kinetic_<slug>_client`) | Es el modelo de referencia — ver `proyectos/kinetic.md` |
 | **Facturacion-Web** | ⚠️ Parcial | Todos los emisores (`Emitter`) viven en **una sola SQLite compartida** (`facturacion-web_sqlite_data`) | Pasar a una DB por empresa, igual que Kinetic |
-| **Vet-Admin** | ❓ A relevar | ❓ A relevar | Multiempresa con DB por cliente desde el arranque |
+| **Vet-Admin** | ❌ No, instancia única | Una sola SQLite (`vetadmin.db`), un solo stack Docker (`vetadmin_server`/`vetadmin_client`) | Multiempresa con DB por cliente, modelo Kinetic |
+
+**Convención de dominio decidida (17/08):** un subdominio por app en Cloudflare, proxied (HTTPS lo maneja Cloudflare, modo Flexible) — `kinetic.frodosoft.com.ar` (ya activo), `frodosoft.frodosoft.com.ar` (Facturacion-Web, pendiente), `vetadmin.frodosoft.com.ar` (Vet-Admin, pendiente) — y dentro de cada subdominio, una ruta `/<slug>` por cliente.
 
 ## 2. Facturacion-Web → split de base de datos
 
@@ -18,7 +20,7 @@ Hoy: una sola base (`/var/lib/docker/volumes/facturacion-web_sqlite_data/_data/f
 
 - **¿Un contenedor por empresa (como Kinetic) o un solo backend que abre distintos archivos SQLite según el slug de la URL?** Kinetic levanta un stack Docker completo por cliente; Facturacion-Web hoy es un único `facturacion_server` para todos. Cambiar al modelo Kinetic implica generar un `docker-compose.yml` por empresa (como `clientes/<slug>/` en Kinetic) y automatizar el alta de un nuevo cliente.
 - **¿Cómo se migran los datos existentes?** Hay que particionar cada tabla (`Client`, `Invoice`, `InvoiceItem`, `InvoiceFile`, `Payment`, `PointOfSale`, `WsaaToken`, `Product`) por `emitterId`/`Emitter`, crear una SQLite nueva por empresa con el mismo schema (`prisma migrate deploy`) y volcar solo las filas de esa empresa. Requiere un script de migración con verificación (`PRAGMA integrity_check`) antes de dar de baja la base compartida.
-- **Rutas y Nginx.** Pasar de `location /` + `location /api/` genéricos a algo como `location /frodosoft/<slug>/` con trailing-slash stripping (mismo patrón que `proyectos/kinetic.md` sección 10).
+- **Rutas y Nginx.** Pasar de `location /` + `location /api/` genéricos a un subdominio dedicado `frodosoft.frodosoft.com.ar` con `location /<slug>/` por empresa y trailing-slash stripping (mismo patrón que `nginx/kinetic-frodosoft.conf` y `proyectos/kinetic.md` sección 10). Ver `proyectos/facturacion-web-pendientes.md` sección 1.
 
 ### 2.2 Esto es trabajo de código, no solo de infra
 
@@ -30,7 +32,7 @@ El split de la base y el cambio de arquitectura del backend viven en el repo `JP
 - [ ] Listar los `Emitter` actuales en la base compartida (`sqlite3 ... "SELECT id, name FROM Emitter;"`).
 - [ ] Escribir y probar el script de partición de datos por empresa.
 - [ ] Adaptar Prisma/backend al nuevo modelo elegido.
-- [ ] Nuevo esquema de Nginx (`/frodosoft/<slug>/`, como Kinetic).
+- [ ] Nuevo esquema de Nginx: subdominio `frodosoft.frodosoft.com.ar` + `/<slug>/` por empresa, como Kinetic.
 - [ ] Migrar storage de clientes (ver sección 3).
 - [ ] Dar de baja la base compartida solo después de validar que las nuevas bases por empresa están completas y con backup.
 
@@ -70,23 +72,42 @@ curl -i http://127.0.0.1/api/clients   # confirmar que sigue viendo los archivos
 └── vet-admin/<slug>/...                                      ← a crear cuando arranque el proyecto
 ```
 
-## 4. Nginx — auditoría pendiente
+## 4. Nginx — auditoría (relevada el 17/08, sigue habiendo pendientes)
 
-Chequear, para los tres proyectos, que todo el tráfico público entra por Nginx (puerto 80/443) y que ningún contenedor expone puerto directo a Internet (todos deben publicar solo en `127.0.0.1`):
+Estado real confirmado desde el VPS (`ss -tlnp`, `cat /etc/nginx/sites-enabled/*`): Nginx sí está instalado (`1.24.0`) y es lo único que escucha el puerto 80. Tres sitios activos:
 
-- [ ] Confirmar `server_name` correcto (`frodosoft.com.ar` / `www.frodosoft.com.ar`) en el/los sitios de Nginx.
-- [ ] Confirmar HTTPS activo (certbot) para el dominio — pendiente heredado de `proyectos/facturacion-web-pendientes.md`.
-- [ ] El archivo `/etc/nginx/sites-available/facturacion-web` hoy contiene bloques de **Facturacion-Web y de Kinetic** a la vez (ver `proyectos/kinetic.md` sección 10) — evaluar renombrarlo a algo más genérico (ej. `frodosoft`) ya que dejó de ser específico de un solo proyecto.
-- [ ] Cuando Vet-Admin esté armado, sumar sus `location` al mismo esquema (subcarpeta por cliente si es multiempresa por path, o su propio server block si usa subdominio).
-- [ ] `nginx -t` y revisión manual de que no quedó ningún `proxy_pass` apuntando a un puerto expuesto públicamente por error.
+| Sitio | Sirve |
+|---|---|
+| `facturacion-web` | `server_name _;` (catch-all) — Facturacion-Web (`/`, `/api/`) + Kinetic por path (`/kinetic/Prueba/`, `/kinetic/VanesaRodriguez/`) |
+| `admin-tools` | Portainer (`:8443`), File Browser (`:8081`), CloudBeaver (`:8979`), todos con Basic Auth |
+| `kinetic-frodosoft` | `server_name kinetic.frodosoft.com.ar;` — Kinetic por subdominio (nuevo, ver `../nginx/kinetic-frodosoft.conf`) |
 
-## 5. Vet-Admin — a relevar
+Checklist actualizado:
 
-Sin datos todavía. Antes de planificar su infraestructura hace falta saber:
+- [x] Confirmar que Nginx es el único que escucha :80 — sí (antes se creía que faltaba instalar, era un falso negativo de `nginx -v 2>/dev/null`).
+- [x] Portainer/File Browser/CloudBeaver: resuelto con puertos dedicados + Basic Auth (no túnel SSH) — falta HTTPS, ver `../vps/servidor-base.md` sección 5.
+- [ ] Agregar subdominio `frodosoft.frodosoft.com.ar` (Facturacion-Web) — ver `proyectos/facturacion-web-pendientes.md` sección 1.
+- [ ] Agregar subdominio `vetadmin.frodosoft.com.ar` (Vet-Admin) — ver sección 5 más abajo.
+- [ ] El archivo `/etc/nginx/sites-available/facturacion-web` sigue mezclando Facturacion-Web y Kinetic por path — cuando Facturacion-Web tenga su propio subdominio, evaluar sacar de ahí las rutas `/kinetic/...` legacy (dejarían de usarse si todo pasa a `kinetic.frodosoft.com.ar`).
+- [ ] `vetadmin_client`/`vetadmin_server` publicados en `0.0.0.0` (no `127.0.0.1`) sin pasar por Nginx — ver sección 5, es el más urgente de los tres.
+- [ ] Confirmar que ningún otro contenedor quedó publicado en `0.0.0.0` por error (repasar `docker ps` completo periódicamente).
 
-- ¿Existe ya el repo/código, o se arranca de cero?
-- ¿Ya corre en algún lado (otro servidor, local), o se despliega directo en este VPS?
-- ¿Se puede armar directamente con el modelo de Kinetic (DB por cliente, stack Docker por cliente), o tiene requisitos distintos?
+## 5. Vet-Admin
+
+Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
+
+- Corre en `/srv/docker/vet-admin/docker-compose.yml`, un solo stack (`vetadmin_server` + `vetadmin_client`), sin slug/multiempresa todavía.
+- `server` publica `${SERVER_PORT:-4010}:4000` y `client` publica `${CLIENT_PORT:-3008}:80`, **ambos sin restricción de host** (bind a `0.0.0.0`, accesibles desde toda Internet) — Nginx no tiene ningún `location` para Vet-Admin todavía, así que hoy esa es la única vía de acceso.
+- Confirmado: es solo de prueba, nadie depende de esas URLs directas todavía — se puede cortar el acceso directo apenas el proxy de Nginx esté andando, sin coordinar downtime.
+- Decisión: subdominio `vetadmin.frodosoft.com.ar` (mismo esquema que Kinetic), no ruta bajo el dominio principal.
+
+### Checklist
+
+- [ ] Agregar DNS `vetadmin.frodosoft.com.ar` en Cloudflare (igual que se hizo para `kinetic.frodosoft.com.ar`).
+- [ ] Confirmar cómo el frontend de `vetadmin_client` llama a la API (¿ruta relativa `/api` proxeada internamente, o URL absoluta a `SERVER_PORT`?) antes de escribir el server block de Nginx, para no romper el frontend al cambiar el mapeo de puertos.
+- [ ] Escribir `nginx/vetadmin-frodosoft.conf` en este repo (mismo patrón que `nginx/kinetic-frodosoft.conf`).
+- [ ] Recién después de que Nginx proxee correctamente: editar `docker-compose.yml` para publicar `server`/`client` en `127.0.0.1` en vez de `0.0.0.0`, y `docker compose up -d`.
+- [ ] Llevar Vet-Admin al modelo multiempresa de Kinetic (DB y stack por cliente) — trabajo de código, no de infra.
 
 ## 6. Backups — plan a definir
 

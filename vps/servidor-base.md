@@ -46,33 +46,33 @@ Docker está habilitado mediante systemd para iniciar junto con el sistema.
 
 Se instaló Nginx directamente en Ubuntu (no en Docker) como reverse proxy central para todos los proyectos alojados. Los contenedores **no** exponen sus puertos a Internet: Docker los publica únicamente en `127.0.0.1` y Nginx recibe las conexiones públicas por el puerto 80 (pendiente 443/HTTPS).
 
-Sitios configurados en `/etc/nginx/sites-available/`:
+Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../nginx/`](../nginx/) de este repo — ver sección 8.1):
 
-| Proyecto | Archivo de sitio |
-|---|---|
-| Facturacion-Web | `/etc/nginx/sites-available/facturacion-web` |
+| Sitio | Archivo de sitio | Sirve |
+|---|---|---|
+| `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Facturacion-Web (`/`, `/api/`) + Kinetic por path (`/kinetic/<slug>/`), todo bajo `server_name _;` (catch-all, sin dominio propio todavía) |
+| `admin-tools` | `/etc/nginx/sites-available/admin-tools` | Portainer/File Browser/CloudBeaver — ver sección 5 |
+| `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic por subdominio (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
+
+⚠️ El archivo `facturacion-web` mezcla rutas de dos proyectos (arrastre histórico). Evaluar separarlo cuando se reordene Nginx (ver `../plan-multiempresa-y-backups.md` sección 4).
 
 ## 5. Herramientas de administración
 
-Se agregaron herramientas administrativas de uso general para todo el VPS. Mientras no haya dominio ni HTTPS configurados, **ninguna se publica en Nginx ni en la IP pública**: se acceden únicamente por túnel SSH (decisión deliberada, documentada acá para no olvidarla).
+**Estado real (no es lo que se planeó originalmente):** Portainer, File Browser y CloudBeaver se exponen por Nginx en puertos dedicados con HTTP Basic Auth, en vez de solo por túnel SSH. Sitio: `/etc/nginx/sites-available/admin-tools`.
 
-| Herramienta | Compose | Puerto (loopback) | Acceso |
+| Herramienta | Compose | Puerto interno (loopback) | Puerto público (Nginx + Basic Auth) |
 |---|---|---|---|
-| Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | Gestión visual de Docker (todos los proyectos del VPS) |
-| File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | Explorador de archivos con acceso a `/srv` completo |
+| Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | `8443` |
+| File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | `8081` |
+| CloudBeaver (Facturacion-Web) | [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `127.0.0.1:8978` | `8979` |
 
-Ejemplo de túnel para cualquiera de las dos (ajustar puerto):
+Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (no está en este repo — nunca commitear ese archivo).
 
-```bash
-ssh -L 9443:127.0.0.1:9443 root@179.198.127.11
-# luego abrir https://127.0.0.1:9443 en el navegador local
-```
+⚠️ **Pendiente importante:** los puertos 8443/8081/8979 sirven HTTP plano (no HTTPS), así que el usuario/contraseña de Basic Auth viaja sin cifrar. Portainer maneja Docker con privilegios equivalentes a root y File Browser ve certificados y claves privadas — hay que ponerles HTTPS (mismo mecanismo que `kinetic.frodosoft.com.ar`: subdominio + Cloudflare) antes de confiar en esta exposición a largo plazo.
 
-⚠️ File Browser tiene acceso a todo `/srv`, incluyendo certificados, claves privadas (`.pem`) y storage de clientes de Facturacion-Web. Cambiar la contraseña por defecto (`admin`/`admin`) en el primer login.
+⚠️ File Browser tiene acceso a todo `/srv`, incluyendo certificados, claves privadas (`.pem`) y storage de clientes. Cambiar la contraseña por defecto de File Browser (`admin`/`admin`, la de su propio login interno, distinta de la Basic Auth de Nginx) en el primer uso si no se hizo ya.
 
-CloudBeaver (base de datos de Facturacion-Web) se documenta aparte por ser específico de ese proyecto: ver [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) y [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
-
-Cuando se configure el dominio (ver pendientes de Facturacion-Web), evaluar exponer estas herramientas vía Nginx con subdominio/ruta + HTTPS + auth, en lugar de depender solo del túnel SSH.
+Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`) — más seguro pero menos cómodo; queda como opción de repliegue si el hardening de HTTPS no se hace pronto.
 
 ## 6. Seguridad y exposición actual
 
