@@ -87,7 +87,7 @@ Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:1
 
 ## 7. Pendientes generales del VPS
 
-- Subdominio + HTTPS para Facturacion-Web (`frodosoft.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
+- Subdominio + HTTPS para Facturacion-Web (`app.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
 - HTTPS para las herramientas admin (`admin-tools`, hoy HTTP plano + Basic Auth) — ver sección 5.
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
 - Establecer backups externos verificables (no solo locales en `/srv/backups`), para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.

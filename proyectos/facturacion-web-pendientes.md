@@ -2,29 +2,29 @@
 
 Lista de tareas pendientes de infraestructura para Facturacion-Web, con el detalle necesario para no depender de memoria. Complementa [`facturacion-web.md`](facturacion-web.md).
 
-## 1. Configurar el subdominio frodosoft.frodosoft.com.ar
+## 1. Configurar el subdominio app.frodosoft.com.ar
 
-**Cambio de plan (17/08/2026):** en vez de servir Facturacion-Web directo en `www.frodosoft.com.ar`, se sigue el mismo esquema que ya se aplicó a Kinetic (ver `kinetic.md` y `nginx/kinetic-frodosoft.conf`): **un subdominio por app** — `frodosoft.frodosoft.com.ar` para Facturacion-Web/Frodosoft, `kinetic.frodosoft.com.ar` para Kinetic, `vetadmin.frodosoft.com.ar` para Vet-Admin — y dentro de cada subdominio, **una ruta por cliente** (`/<slug>`).
+**Cambio de plan (17/08/2026):** en vez de servir Facturacion-Web directo en `www.frodosoft.com.ar`, se sigue el mismo esquema que ya se aplicó a Kinetic (ver `kinetic.md` y `nginx/kinetic-frodosoft.conf`): **un subdominio por app** — `app.frodosoft.com.ar` para Facturacion-Web/Frodosoft, `kinetic.frodosoft.com.ar` para Kinetic, `vetadmin.frodosoft.com.ar` para Vet-Admin — y dentro de cada subdominio, **una ruta por cliente** (`/<slug>`).
 
-Objetivo final: `https://frodosoft.frodosoft.com.ar/<slug>` sirviendo Facturacion-Web para cada empresa, según la arquitectura multiempresa descrita en `facturacion-web.md` (sección 14) y el split de base de datos de `../plan-multiempresa-y-backups.md`.
+Objetivo final: `https://app.frodosoft.com.ar/<slug>` sirviendo Facturacion-Web para cada empresa, según la arquitectura multiempresa descrita en `facturacion-web.md` (sección 14) y el split de base de datos de `../plan-multiempresa-y-backups.md`.
 
 ### Pasos
 
-1. **DNS en Cloudflare.** Igual que se hizo para `kinetic.frodosoft.com.ar`: agregar un registro `A` — `frodosoft.frodosoft.com.ar` → `179.198.127.11`, **proxied** (nube naranja). Cloudflare termina el HTTPS (modo Flexible) — no hace falta certbot en el VPS para este subdominio.
+1. **DNS en Cloudflare.** Igual que se hizo para `kinetic.frodosoft.com.ar`/`vetadmin.frodosoft.com.ar`: agregar un registro `CNAME` — `app.frodosoft.com.ar` → `frodosoft.com.ar`, **proxied** (nube naranja). Cloudflare termina el HTTPS (modo Flexible) — no hace falta certbot en el VPS para este subdominio.
 
-2. **Nginx.** Nuevo server block con `server_name frodosoft.frodosoft.com.ar;` escuchando en `:80` (mismo patrón que `nginx/kinetic-frodosoft.conf` de este repo), con los `location /<slug>/` una vez que exista más de un cliente, o `location /` mientras haya uno solo. Este bloque convive con el `server_name _;` catch-all existente sin pisarlo.
+2. **Nginx.** Ya está listo en este repo: [`nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf), con `server_name app.frodosoft.com.ar;` en `:80` sirviendo `/`, `/api/` y `/index.html` (no-cache) — las mismas rutas que ya usa Facturacion-Web, ahora bajo su propio subdominio. Cuando haya más de una empresa, estos `location` pasan a `location /<slug>/` como Kinetic. Deploy: `cp`/`ln -s`/`nginx -t`/`reload` (comandos en el header del archivo). Este bloque convive con el `server_name _;` catch-all existente sin pisarlo.
 
-3. **Confirmar.** `curl -I -H "Host: frodosoft.frodosoft.com.ar" http://127.0.0.1` debe dar `200` desde el VPS, y `https://frodosoft.frodosoft.com.ar` desde afuera una vez propagado el DNS.
+3. **Confirmar.** `curl -I -H "Host: app.frodosoft.com.ar" http://127.0.0.1` debe dar `200` desde el VPS, y `https://app.frodosoft.com.ar` desde afuera una vez propagado el DNS.
 
 Portainer/File Browser/CloudBeaver ya NO están pendientes de esto — quedaron resueltos aparte con puertos dedicados + Basic Auth (ver `../vps/servidor-base.md` sección 5); ahí sí sigue pendiente sumarles HTTPS.
 
-## 2. Rutas por cliente (`/<slug>`) dentro de frodosoft.frodosoft.com.ar
+## 2. Rutas por cliente (`/<slug>`) dentro de app.frodosoft.com.ar
 
 Diseño acordado (ver `facturacion-web.md` sección 14, "Arquitectura objetivo multiempresa"):
 
 - Una sola aplicación y una base multiempresa (ya existe: `Emitter` en la SQLite representa a cada empresa/cliente) — que además se va a desglosar en una DB por empresa (ver `../plan-multiempresa-y-backups.md` sección 2).
 - Cada empresa tiene un **slug** único, por ejemplo `vanesarodriguez`, `latranqueraverde`.
-- Rutas públicas: `frodosoft.frodosoft.com.ar/<slug>` para cada cliente, `frodosoft.frodosoft.com.ar/admin` para administración.
+- Rutas públicas: `app.frodosoft.com.ar/<slug>` para cada cliente, `app.frodosoft.com.ar/admin` para administración.
 - El aislamiento real de datos entre clientes **debe hacerse en el backend** (autorización por `Emitter`/slug en cada request), no solo ocultando rutas en el frontend.
 
 ### Pendiente concreto
@@ -55,7 +55,7 @@ CloudBeaver (ver [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-
 
 | Pendiente | Estado |
 |---|---|
-| DNS `frodosoft.frodosoft.com.ar` en Cloudflare | No iniciado |
+| DNS `app.frodosoft.com.ar` en Cloudflare | No iniciado |
 | Server block de Nginx para el subdominio | No iniciado — ver sección 1 |
 | Slug + aislamiento backend multiempresa | No iniciado — trabajo de código en `Facturacion-Web` |
 | Split de DB (una por empresa) | No iniciado — ver `../plan-multiempresa-y-backups.md` sección 2 |

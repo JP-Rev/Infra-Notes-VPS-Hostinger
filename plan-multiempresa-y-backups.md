@@ -10,7 +10,7 @@ Punto de partida al 17 de agosto de 2026: ya hay dominio (`frodosoft.com.ar`) fu
 | **Facturacion-Web** | ⚠️ Parcial | Todos los emisores (`Emitter`) viven en **una sola SQLite compartida** (`facturacion-web_sqlite_data`) | Pasar a una DB por empresa, igual que Kinetic |
 | **Vet-Admin** | ❌ No, instancia única | Una sola SQLite (`vetadmin.db`), un solo stack Docker (`vetadmin_server`/`vetadmin_client`) | Multiempresa con DB por cliente, modelo Kinetic |
 
-**Convención de dominio decidida (17/08):** un subdominio por app en Cloudflare, proxied (HTTPS lo maneja Cloudflare, modo Flexible) — `kinetic.frodosoft.com.ar` (ya activo), `frodosoft.frodosoft.com.ar` (Facturacion-Web, pendiente), `vetadmin.frodosoft.com.ar` (Vet-Admin, pendiente) — y dentro de cada subdominio, una ruta `/<slug>` por cliente.
+**Convención de dominio decidida (17/08):** un subdominio por app en Cloudflare, proxied (HTTPS lo maneja Cloudflare, modo Flexible) — `kinetic.frodosoft.com.ar` (ya activo), `app.frodosoft.com.ar` (Facturacion-Web, pendiente), `vetadmin.frodosoft.com.ar` (Vet-Admin, pendiente) — y dentro de cada subdominio, una ruta `/<slug>` por cliente.
 
 ## 2. Facturacion-Web → split de base de datos
 
@@ -20,7 +20,7 @@ Hoy: una sola base (`/var/lib/docker/volumes/facturacion-web_sqlite_data/_data/f
 
 - **¿Un contenedor por empresa (como Kinetic) o un solo backend que abre distintos archivos SQLite según el slug de la URL?** Kinetic levanta un stack Docker completo por cliente; Facturacion-Web hoy es un único `facturacion_server` para todos. Cambiar al modelo Kinetic implica generar un `docker-compose.yml` por empresa (como `clientes/<slug>/` en Kinetic) y automatizar el alta de un nuevo cliente.
 - **¿Cómo se migran los datos existentes?** Hay que particionar cada tabla (`Client`, `Invoice`, `InvoiceItem`, `InvoiceFile`, `Payment`, `PointOfSale`, `WsaaToken`, `Product`) por `emitterId`/`Emitter`, crear una SQLite nueva por empresa con el mismo schema (`prisma migrate deploy`) y volcar solo las filas de esa empresa. Requiere un script de migración con verificación (`PRAGMA integrity_check`) antes de dar de baja la base compartida.
-- **Rutas y Nginx.** Pasar de `location /` + `location /api/` genéricos a un subdominio dedicado `frodosoft.frodosoft.com.ar` con `location /<slug>/` por empresa y trailing-slash stripping (mismo patrón que `nginx/kinetic-frodosoft.conf` y `proyectos/kinetic.md` sección 10). Ver `proyectos/facturacion-web-pendientes.md` sección 1.
+- **Rutas y Nginx.** Pasar de `location /` + `location /api/` genéricos a un subdominio dedicado `app.frodosoft.com.ar` con `location /<slug>/` por empresa y trailing-slash stripping (mismo patrón que `nginx/kinetic-frodosoft.conf` y `proyectos/kinetic.md` sección 10). Ver `proyectos/facturacion-web-pendientes.md` sección 1.
 
 ### 2.2 Esto es trabajo de código, no solo de infra
 
@@ -32,7 +32,7 @@ El split de la base y el cambio de arquitectura del backend viven en el repo `JP
 - [ ] Listar los `Emitter` actuales en la base compartida (`sqlite3 ... "SELECT id, name FROM Emitter;"`).
 - [ ] Escribir y probar el script de partición de datos por empresa.
 - [ ] Adaptar Prisma/backend al nuevo modelo elegido.
-- [ ] Nuevo esquema de Nginx: subdominio `frodosoft.frodosoft.com.ar` + `/<slug>/` por empresa, como Kinetic.
+- [ ] Nuevo esquema de Nginx: subdominio `app.frodosoft.com.ar` + `/<slug>/` por empresa, como Kinetic.
 - [ ] Migrar storage de clientes (ver sección 3).
 - [ ] Dar de baja la base compartida solo después de validar que las nuevas bases por empresa están completas y con backup.
 
@@ -91,7 +91,7 @@ Checklist actualizado:
 - [x] Subdominio `vetadmin.frodosoft.com.ar` — activo y probado. Requirió cambiar el modo SSL/TLS de Cloudflare de "Full" a "Flexible" (con "Full" tira 522, porque el VPS no tiene nada escuchando HTTPS en :443).
 - [x] `vetadmin_client`/`vetadmin_server` ya no están en `0.0.0.0` — `server` sin puerto publicado, `client` en `127.0.0.1:3008`.
 - [x] UFW revisado — está **activo** (no inactivo como se creía), con `22/80/443/8443/8081/8979` permitidos; no bloqueaba nada de esto.
-- [ ] Agregar subdominio `frodosoft.frodosoft.com.ar` (Facturacion-Web) — ver `proyectos/facturacion-web-pendientes.md` sección 1. Mismo checklist que Kinetic/Vet-Admin: DNS proxied en Cloudflare + `nginx/frodosoft-frodosoft.conf` en este repo.
+- [ ] Agregar subdominio `app.frodosoft.com.ar` (Facturacion-Web) — ver `proyectos/facturacion-web-pendientes.md` sección 1. Mismo checklist que Kinetic/Vet-Admin: DNS proxied en Cloudflare + `nginx/app-frodosoft.conf` en este repo.
 - [ ] El archivo `/etc/nginx/sites-available/facturacion-web` sigue mezclando Facturacion-Web y Kinetic por path — cuando Facturacion-Web tenga su propio subdominio, evaluar sacar de ahí las rutas `/kinetic/...` legacy (dejarían de usarse si todo pasa a `kinetic.frodosoft.com.ar`).
 - [ ] Proxyar en Cloudflare `frodosoft.com.ar` y `www.frodosoft.com.ar` (hoy "DNS only", exponen la IP real) — menor, no urgente.
 - [ ] Confirmar que ningún otro contenedor quedó publicado en `0.0.0.0` por error (repasar `docker ps` completo periódicamente).
