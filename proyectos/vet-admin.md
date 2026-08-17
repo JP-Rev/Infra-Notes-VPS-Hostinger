@@ -1,0 +1,125 @@
+# Vet-Admin — Infraestructura conocida
+
+Relevado el 17 de agosto de 2026 directamente desde el VPS (no había documentación previa de este proyecto). Documento de contexto para administración del proyecto o para entregar a otra IA/administrador.
+
+> Ver también [`../vps/servidor-base.md`](../vps/servidor-base.md) para datos generales del VPS y [`../plan-multiempresa-y-backups.md`](../plan-multiempresa-y-backups.md) para el plan de migración a multiempresa.
+
+## 1. Qué es Vet-Admin
+
+Sistema de gestión para veterinarias. Hoy es una **instancia única** (no multiempresa todavía) — a diferencia de Kinetic, no hay stack por cliente ni base separada por cliente. Es el próximo proyecto a migrar al modelo de Kinetic (ver plan de multiempresa).
+
+## 2. Ubicación
+
+| Elemento | Valor |
+|---|---|
+| Ruta del proyecto en el VPS | `/srv/docker/vet-admin` |
+| Storage persistente | `/srv/storage/vetadmin` (nombre real de la carpeta montada; ver nota de naming en `../plan-multiempresa-y-backups.md` sección 3) |
+
+## 3. Contenedores
+
+| Contenedor | Función | Puerto host |
+|---|---|---|
+| `vetadmin_server` | Backend (Node/Express + Prisma, SQLite) | **Ninguno publicado** — solo accesible dentro de la red Docker interna |
+| `vetadmin_client` | Nginx sirve el frontend build + proxea `/api/` al server | `127.0.0.1:3008` |
+
+El `client` tiene su propio `nginx.conf` interno que proxea `location /api/` a `http://server:4000` por la red Docker (`vetadmin_net`, bridge). Por eso `server` no necesita ningún puerto publicado al host — mismo patrón que `kinetic_<slug>_server`.
+
+## 4. Base de datos
+
+SQLite en volumen Docker nombrado (`sqlite_data`), montado en `/data` dentro de `vetadmin_server`. `DATABASE_URL=file:/data/vetadmin.db`.
+
+## 5. Docker Compose
+
+```yaml
+services:
+  server:
+    build:
+      context: ./server
+    container_name: vetadmin_server
+    restart: unless-stopped
+    env_file:
+      - ./server/.env
+    environment:
+      DATABASE_URL: file:/data/vetadmin.db
+      STORAGE_ROOT: /srv/storage/vetadmin
+    volumes:
+      - ${STORAGE_ROOT_HOST:-../storage/vet-admin}:/srv/storage/vetadmin
+      - sqlite_data:/data
+    networks:
+      - vetadmin_net
+
+  client:
+    build:
+      context: ./client
+    container_name: vetadmin_client
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "127.0.0.1:${CLIENT_PORT:-3008}:80"
+    networks:
+      - vetadmin_net
+
+volumes:
+  sqlite_data:
+
+networks:
+  vetadmin_net:
+    driver: bridge
+```
+
+⚠️ **Historial:** originalmente `server` publicaba `${SERVER_PORT:-4010}:4000` y `client` publicaba `${CLIENT_PORT:-3008}:80` **sin restricción de host** (`0.0.0.0`), quedando accesibles directo desde Internet sin pasar por Nginx. Se corrigió el 17/08: se sacó el puerto de `server` (no lo necesita) y se restringió el de `client` a `127.0.0.1`.
+
+## 6. Nginx del host
+
+Archivo: `/etc/nginx/sites-available/vetadmin-frodosoft` (copia versionada: [`../nginx/vetadmin-frodosoft.conf`](../nginx/vetadmin-frodosoft.conf))
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name vetadmin.frodosoft.com.ar;
+
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:3008;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout    300s;
+        proxy_read_timeout    300s;
+    }
+}
+```
+
+Como todavía es instancia única, hay un solo `location /` (sin slug). Cuando pase a multiempresa, va a necesitar `location /<slug>/` por cliente, igual que Kinetic.
+
+## 7. DNS y HTTPS
+
+`vetadmin.frodosoft.com.ar` → CNAME a `frodosoft.com.ar` en Cloudflare, **proxied**. HTTPS lo maneja Cloudflare (modo **Flexible** — Cloudflare habla con el VPS por HTTP plano en :80). Confirmado funcionando el 17/08.
+
+## 8. Comandos de diagnóstico
+
+```bash
+cd /srv/docker/vet-admin
+docker compose ps
+docker compose logs --tail=100 server
+docker compose logs --tail=100 client
+
+curl -I http://127.0.0.1:3008
+curl -I -H "Host: vetadmin.frodosoft.com.ar" http://127.0.0.1/
+
+sqlite3 <ruta al volumen sqlite_data>/vetadmin.db ".tables"
+
+nginx -t
+```
+
+## 9. Pendientes
+
+- Migrar al modelo multiempresa de Kinetic: una DB SQLite por cliente, un stack Docker por cliente, storage en `/srv/storage/vetadmin/<slug>/` (o el nombre final que se defina), rutas `vetadmin.frodosoft.com.ar/<slug>/` en Nginx. Trabajo de código, no de infra — ver `../plan-multiempresa-y-backups.md` sección 5.
+- Backups (DB + storage) — todavía sin definir, ver `../plan-multiempresa-y-backups.md` sección 6.
+- Confirmar naming definitivo de la carpeta de storage (`vetadmin` vs `vet-admin`) para que quede consistente entre el nombre del proyecto (`vet-admin`) y el de su storage (`vetadmin`).

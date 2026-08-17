@@ -13,30 +13,40 @@ Cada proyecto alojado se ubica bajo `/srv`, siguiendo esta estructura:
 /srv/scripts                 # scripts de administración/backup
 ```
 
-Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) actúa como reverse proxy único hacia todos los proyectos. Cada contenedor publica sus puertos únicamente en `127.0.0.1` (loopback); solo Nginx expone los puertos 80/443 hacia Internet, mediante un archivo de sitio por proyecto en `/etc/nginx/sites-available/`.
+Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) actúa como reverse proxy único hacia todos los proyectos. Cada contenedor publica sus puertos únicamente en `127.0.0.1` (loopback); solo Nginx expone los puertos 80/443 hacia Internet.
+
+Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudflare, proxied, modo SSL/TLS **Flexible**), y dentro de cada subdominio, **una ruta `/<slug>` por cliente** cuando la app es multiempresa. Ver [`plan-multiempresa-y-backups.md`](plan-multiempresa-y-backups.md).
 
 ## Documentos
 
-- [`vps/servidor-base.md`](vps/servidor-base.md) — datos base del VPS: sistema operativo, Docker, estructura de carpetas, Nginx, herramientas de administración y seguridad.
-- [`proyectos/facturacion-web.md`](proyectos/facturacion-web.md) — infraestructura conocida del proyecto Facturacion-Web (primer proyecto migrado al VPS).
-- [`proyectos/facturacion-web-pendientes.md`](proyectos/facturacion-web-pendientes.md) — pendientes de Facturacion-Web: dominio, HTTPS, rutas por cliente, backups.
+- [`vps/servidor-base.md`](vps/servidor-base.md) — datos base del VPS: sistema operativo, Docker, Nginx, herramientas de administración, UFW y seguridad.
+- [`plan-multiempresa-y-backups.md`](plan-multiempresa-y-backups.md) — plan de trabajo activo: llevar Facturacion-Web y Vet-Admin al modelo multiempresa de Kinetic, reordenar `/srv/storage`, auditoría de Nginx y plan de backups.
+- [`proyectos/facturacion-web.md`](proyectos/facturacion-web.md) / [`proyectos/facturacion-web-pendientes.md`](proyectos/facturacion-web-pendientes.md) — Facturacion-Web: estado e infraestructura pendiente (subdominio, split de DB).
+- [`proyectos/kinetic.md`](proyectos/kinetic.md) — Kinetic: modelo de referencia multiempresa (DB y stack Docker por cliente).
+- [`proyectos/vet-admin.md`](proyectos/vet-admin.md) — Vet-Admin: estado actual (instancia única) y pendiente de multiempresa.
 
 ## Proyectos alojados
 
-| Proyecto | Ruta en el VPS | Estado |
-|---|---|---|
-| Facturacion-Web | `/srv/docker/facturacion-web` | Migrado y operativo — ver [detalle](proyectos/facturacion-web.md) |
+| Proyecto | Ruta en el VPS | Acceso público | Estado |
+|---|---|---|---|
+| Facturacion-Web | `/srv/docker/facturacion-web` | HTTP directo por IP (sin subdominio propio todavía) | Operativo, single-DB — ver [detalle](proyectos/facturacion-web.md) / [pendientes](proyectos/facturacion-web-pendientes.md) |
+| Kinetic | `/srv/docker/kinetic` | `https://kinetic.frodosoft.com.ar/<slug>/` | Multiempresa real (DB por cliente) — ver [detalle](proyectos/kinetic.md) |
+| Vet-Admin | `/srv/docker/vet-admin` | `https://vetadmin.frodosoft.com.ar/` | Instancia única, pendiente multiempresa — ver [detalle](proyectos/vet-admin.md) |
 
 Al incorporar nuevos proyectos al VPS, documentarlos con el mismo esquema en `proyectos/<nombre-proyecto>.md` y agregarlos a esta tabla.
 
+## Nginx
+
+Los sitios reales de `/etc/nginx/sites-available/` tienen copia versionada en [`nginx/`](nginx/) de este repo, con instrucciones de deploy en el header de cada archivo. Ver el detalle de qué sirve cada uno en `vps/servidor-base.md` sección 4.
+
 ## Herramientas de administración
 
-Además de las apps, este repo guarda el `docker-compose.yml` de las herramientas administrativas del VPS. Por ahora todas se acceden **solo por túnel SSH** (sin dominio/HTTPS todavía, ver [pendientes](proyectos/facturacion-web-pendientes.md)):
+Portainer, File Browser y CloudBeaver se exponen por Nginx en puertos dedicados con HTTP Basic Auth (no por túnel SSH — ver `vps/servidor-base.md` sección 5 para el detalle y el pendiente de HTTPS):
 
-| Herramienta | Alcance | Compose |
-|---|---|---|
-| Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) |
-| File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) |
-| CloudBeaver | Base SQLite de Facturacion-Web | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) |
+| Herramienta | Alcance | Compose | Puerto público |
+|---|---|---|---|
+| Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) | `8443` (Basic Auth) |
+| File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) | `8081` (Basic Auth) |
+| CloudBeaver | Base SQLite de Facturacion-Web | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `8979` (Basic Auth) |
 
 Instrucciones de despliegue en el VPS: ver sección 8 de [`vps/servidor-base.md`](vps/servidor-base.md).

@@ -80,16 +80,20 @@ Estado real confirmado desde el VPS (`ss -tlnp`, `cat /etc/nginx/sites-enabled/*
 |---|---|
 | `facturacion-web` | `server_name _;` (catch-all) — Facturacion-Web (`/`, `/api/`) + Kinetic por path (`/kinetic/Prueba/`, `/kinetic/VanesaRodriguez/`) |
 | `admin-tools` | Portainer (`:8443`), File Browser (`:8081`), CloudBeaver (`:8979`), todos con Basic Auth |
-| `kinetic-frodosoft` | `server_name kinetic.frodosoft.com.ar;` — Kinetic por subdominio (nuevo, ver `../nginx/kinetic-frodosoft.conf`) |
+| `kinetic-frodosoft` | `server_name kinetic.frodosoft.com.ar;` — Kinetic por subdominio, confirmado funcionando (ver `../nginx/kinetic-frodosoft.conf`) |
+| `vetadmin-frodosoft` | `server_name vetadmin.frodosoft.com.ar;` — Vet-Admin por subdominio, confirmado funcionando (ver `../nginx/vetadmin-frodosoft.conf`) |
 
 Checklist actualizado:
 
 - [x] Confirmar que Nginx es el único que escucha :80 — sí (antes se creía que faltaba instalar, era un falso negativo de `nginx -v 2>/dev/null`).
 - [x] Portainer/File Browser/CloudBeaver: resuelto con puertos dedicados + Basic Auth (no túnel SSH) — falta HTTPS, ver `../vps/servidor-base.md` sección 5.
-- [ ] Agregar subdominio `frodosoft.frodosoft.com.ar` (Facturacion-Web) — ver `proyectos/facturacion-web-pendientes.md` sección 1.
-- [ ] Agregar subdominio `vetadmin.frodosoft.com.ar` (Vet-Admin) — ver sección 5 más abajo.
+- [x] Subdominio `kinetic.frodosoft.com.ar` — activo y probado (`/Prueba/`, `/VanesaRodriguez/`).
+- [x] Subdominio `vetadmin.frodosoft.com.ar` — activo y probado. Requirió cambiar el modo SSL/TLS de Cloudflare de "Full" a "Flexible" (con "Full" tira 522, porque el VPS no tiene nada escuchando HTTPS en :443).
+- [x] `vetadmin_client`/`vetadmin_server` ya no están en `0.0.0.0` — `server` sin puerto publicado, `client` en `127.0.0.1:3008`.
+- [x] UFW revisado — está **activo** (no inactivo como se creía), con `22/80/443/8443/8081/8979` permitidos; no bloqueaba nada de esto.
+- [ ] Agregar subdominio `frodosoft.frodosoft.com.ar` (Facturacion-Web) — ver `proyectos/facturacion-web-pendientes.md` sección 1. Mismo checklist que Kinetic/Vet-Admin: DNS proxied en Cloudflare + `nginx/frodosoft-frodosoft.conf` en este repo.
 - [ ] El archivo `/etc/nginx/sites-available/facturacion-web` sigue mezclando Facturacion-Web y Kinetic por path — cuando Facturacion-Web tenga su propio subdominio, evaluar sacar de ahí las rutas `/kinetic/...` legacy (dejarían de usarse si todo pasa a `kinetic.frodosoft.com.ar`).
-- [ ] `vetadmin_client`/`vetadmin_server` publicados en `0.0.0.0` (no `127.0.0.1`) sin pasar por Nginx — ver sección 5, es el más urgente de los tres.
+- [ ] Proxyar en Cloudflare `frodosoft.com.ar` y `www.frodosoft.com.ar` (hoy "DNS only", exponen la IP real) — menor, no urgente.
 - [ ] Confirmar que ningún otro contenedor quedó publicado en `0.0.0.0` por error (repasar `docker ps` completo periódicamente).
 
 ## 5. Vet-Admin
@@ -106,10 +110,11 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 
 ### Checklist
 
-- [ ] Agregar DNS `vetadmin.frodosoft.com.ar` en Cloudflare (igual que se hizo para `kinetic.frodosoft.com.ar`).
-- [ ] Editar `/srv/docker/vet-admin/docker-compose.yml`: sacar el bloque `ports` completo de `server` (no debe publicar nada al host) y cambiar el de `client` a `"127.0.0.1:${CLIENT_PORT:-3008}:80"`. `docker compose up -d` para aplicar.
-- [ ] Copiar `nginx/vetadmin-frodosoft.conf` a `/etc/nginx/sites-available/`, symlink a `sites-enabled/`, `nginx -t && systemctl reload nginx`.
-- [ ] Confirmar que ya no responde nada en `179.198.127.11:3008`/`:4010` desde afuera, y que `vetadmin.frodosoft.com.ar` sí funciona.
+- [x] Agregar DNS `vetadmin.frodosoft.com.ar` en Cloudflare.
+- [x] Editar `/srv/docker/vet-admin/docker-compose.yml`: `server` sin `ports`, `client` en `127.0.0.1:${CLIENT_PORT:-3008}:80`.
+- [x] Desplegar `nginx/vetadmin-frodosoft.conf` en el VPS.
+- [x] Confirmado: `vetadmin.frodosoft.com.ar` funciona por HTTPS (vía Cloudflare); documentado en `proyectos/vet-admin.md`.
+- [ ] Confirmar explícitamente que `179.198.127.11:3008`/`:4010` ya no responden desde afuera (se infiere del cambio de binding, pero no se hizo la prueba directa desde un navegador externo).
 - [ ] Llevar Vet-Admin al modelo multiempresa de Kinetic (DB y stack por cliente) — trabajo de código, no de infra.
 
 ## 6. Backups — plan a definir

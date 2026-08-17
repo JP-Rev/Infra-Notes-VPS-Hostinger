@@ -53,8 +53,11 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Facturacion-Web (`/`, `/api/`) + Kinetic por path (`/kinetic/<slug>/`), todo bajo `server_name _;` (catch-all, sin dominio propio todavía) |
 | `admin-tools` | `/etc/nginx/sites-available/admin-tools` | Portainer/File Browser/CloudBeaver — ver sección 5 |
 | `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic por subdominio (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
+| `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin por subdominio (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
 
 ⚠️ El archivo `facturacion-web` mezcla rutas de dos proyectos (arrastre histórico). Evaluar separarlo cuando se reordene Nginx (ver `../plan-multiempresa-y-backups.md` sección 4).
+
+**DNS/HTTPS de los subdominios (17/08):** `kinetic.frodosoft.com.ar` y `vetadmin.frodosoft.com.ar` son CNAME a `frodosoft.com.ar` en Cloudflare, **proxied** (nube naranja). El modo SSL/TLS de Cloudflare tiene que estar en **Flexible** (Cloudflare habla con el VPS por HTTP plano en el puerto 80; si está en "Full" da error 522 porque el VPS no tiene nada escuchando en 443). `frodosoft.com.ar` y `www.frodosoft.com.ar` siguen sin proxy (DNS only) — Cloudflare avisa que eso expone la IP real; no es grave (ya está documentada acá) pero es candidato a proxyarse también cuando se arme el subdominio de Facturacion-Web.
 
 ## 5. Herramientas de administración
 
@@ -77,15 +80,15 @@ Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:1
 ## 6. Seguridad y exposición actual
 
 - SSH escucha en el puerto 22 (acceso remoto confirmado).
-- UFW estaba **inactivo** durante las primeras comprobaciones — pendiente de endurecer.
-- Las aplicaciones se publican actualmente por HTTP en la IP pública porque todavía no hay dominio ni HTTPS configurados.
+- **UFW está activo** (corregido 17/08 — se creía inactivo). Reglas actuales: `22`, `80`, `443`, `8443`, `8081`, `8979` permitidos desde cualquier origen (IPv4 e IPv6). Los puertos internos de cada proyecto (3007, 3008, 3010, 3011, 4000, etc.) **no** tienen regla propia — no hace falta, porque están en `127.0.0.1` y UFW ni los ve.
+- Facturacion-Web y Kinetic (por path) se siguen publicando por HTTP simple en la IP pública; Kinetic y Vet-Admin ya tienen HTTPS real de cara al usuario vía sus subdominios en Cloudflare (ver sección 4).
 - Los puertos internos de cada proyecto deben quedar vinculados a loopback (`127.0.0.1`), nunca expuestos directamente a Internet.
 - Los secretos (`JWT_SECRET`, credenciales de base de datos, tokens, etc.) deben mantenerse en archivos `.env` en el servidor y **nunca** incluirse en documentación compartida ni en repositorios.
 
 ## 7. Pendientes generales del VPS
 
-- Configurar dominio(s) y HTTPS (por ejemplo con Let's Encrypt / certbot).
-- Activar y configurar UFW (firewall).
+- Subdominio + HTTPS para Facturacion-Web (`frodosoft.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
+- HTTPS para las herramientas admin (`admin-tools`, hoy HTTP plano + Basic Auth) — ver sección 5.
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
 - Establecer backups externos verificables (no solo locales en `/srv/backups`), para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.
 - Cron de backups periódicos (base de datos + resto del servidor) — pendiente, ver [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
