@@ -1,18 +1,23 @@
 # CloudBeaver — cliente web de base de datos, exclusivo para Facturacion-Web.
 #
-# Monta el volumen Docker REAL que usa la aplicación (facturacion-web_sqlite_data),
-# en lectura/escritura. Es la misma base que usa Prisma en facturacion_server:
+# Monta por bind mount la carpeta REAL donde vive la base desde el 17/08/2026
+# (ver proyectos/facturacion-web.md seccion 3 — se paso de volumen Docker
+# nombrado a bind mount). Es la misma base que usa Prisma en facturacion_server:
 # cualquier cambio hecho desde CloudBeaver impacta la app en vivo.
 #
 # Dentro de este contenedor el archivo queda en:
 #   /db/facturacion-web/facturacion.db
-# (mismo archivo que en el host: /var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db)
+# (mismo archivo que en el host: /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db)
 #
-# Acceso: SOLO por túnel SSH, no se publica en Nginx ni en la IP pública.
-#   ssh -L 8978:127.0.0.1:8978 root@179.198.127.11
-#   luego abrir http://127.0.0.1:8978 en el navegador local
+# Historial: hasta el 17/08 montaba el volumen Docker nombrado
+# facturacion-web_sqlite_data, que quedo congelado (sin escrituras nuevas)
+# cuando la app paso a bind mount. Este compose ya apunta al lugar correcto.
 #
-# Al conectar en CloudBeaver: nueva conexión SQLite -> path /db/facturacion-web/facturacion.db
+# Acceso: puerto dedicado + Basic Auth via Nginx (ver vps/servidor-base.md
+# seccion 5), puerto publico 8979. El "127.0.0.1:8978" de aca abajo es el
+# puerto interno que Nginx proxea, no pensado para acceso directo.
+#
+# Al conectar en CloudBeaver: nueva conexion SQLite -> path /db/facturacion-web/facturacion.db
 #
 # Ver proyectos/facturacion-web-pendientes.md.
 
@@ -25,10 +30,8 @@ services:
       - "127.0.0.1:8978:8978"
     volumes:
       - cloudbeaver_workspace:/opt/cloudbeaver/workspace
-      - facturacion-web_sqlite_data:/db/facturacion-web
+      - /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database:/db/facturacion-web
 
 volumes:
   cloudbeaver_workspace:
     name: cloudbeaver_facturacion_web_workspace
-  facturacion-web_sqlite_data:
-    external: true

@@ -26,7 +26,7 @@ Rutas base creadas para alojar múltiples proyectos:
 ```
 /srv/docker
 /srv/storage
-/srv/storage/clientes        # específico de facturacion-web
+/srv/storage/frodosoft       # específico de facturacion-web (renombrado 17/08, antes "clientes")
 /srv/backups
 /srv/scripts
 ```
@@ -54,6 +54,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `admin-tools` | `/etc/nginx/sites-available/admin-tools` | Portainer/File Browser/CloudBeaver — ver sección 5 |
 | `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic por subdominio (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
 | `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin por subdominio (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
+| `app-frodosoft` | `/etc/nginx/sites-available/app-frodosoft` | Facturacion-Web por subdominio (`app.frodosoft.com.ar/`) — ver `../proyectos/facturacion-web.md` |
 
 ⚠️ El archivo `facturacion-web` mezcla rutas de dos proyectos (arrastre histórico). Evaluar separarlo cuando se reordene Nginx (ver `../plan-multiempresa-y-backups.md` sección 4).
 

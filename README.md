@@ -29,7 +29,7 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 
 | Proyecto | Ruta en el VPS | Acceso público | Estado |
 |---|---|---|---|
-| Facturacion-Web | `/srv/docker/facturacion-web` | HTTP directo por IP (sin subdominio propio todavía) | Operativo, single-DB — ver [detalle](proyectos/facturacion-web.md) / [pendientes](proyectos/facturacion-web-pendientes.md) |
+| Facturacion-Web | `/srv/docker/facturacion-web` | `https://app.frodosoft.com.ar/` | Operativo, un solo `Emitter` hoy, split a modelo Kinetic diseñado — ver [detalle](proyectos/facturacion-web.md) / [pendientes](proyectos/facturacion-web-pendientes.md) |
 | Kinetic | `/srv/docker/kinetic` | `https://kinetic.frodosoft.com.ar/<slug>/` | Multiempresa real (DB por cliente) — ver [detalle](proyectos/kinetic.md) |
 | Vet-Admin | `/srv/docker/vet-admin` | `https://vetadmin.frodosoft.com.ar/` | Instancia única, pendiente multiempresa — ver [detalle](proyectos/vet-admin.md) |
 

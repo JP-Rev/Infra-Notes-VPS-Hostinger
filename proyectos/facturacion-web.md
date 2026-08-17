@@ -10,7 +10,8 @@ Estado de instalación y migración al VPS al 13 de agosto de 2026. Documento de
 |---|---|
 | Ruta del proyecto en el VPS | `/srv/docker/facturacion-web` |
 | Repositorio Git | `JP-Rev/Facturacion-Web` (rama `main`) |
-| Storage persistente de clientes | `/srv/storage/clientes` |
+| Storage persistente de clientes | `/srv/storage/frodosoft` (renombrado el 17/08, antes `/srv/storage/clientes`) |
+| Acceso público | `https://app.frodosoft.com.ar` (subdominio, desde el 17/08) + IP directa (catch-all, legacy) |
 
 El proyecto fue migrado desde el servidor anterior mediante `rsync`. Inicialmente se excluyeron `.git`, `node_modules` y `dist`; posteriormente se recuperó el repositorio Git y se configuró acceso SSH a GitHub (alias `github-facturacion`).
 
@@ -25,59 +26,58 @@ Facturacion-Web utiliza dos contenedores Docker:
 
 ## 3. Docker Compose
 
-El backend usa `DATABASE_URL=file:/data/facturacion.db` y `CLIENT_STORAGE_ROOT=/srv/storage/clientes`. La base SQLite se monta mediante un volumen Docker **nombrado**; el storage de clientes se monta mediante **bind mount**.
+**Cambio de arquitectura (17/08/2026):** la base SQLite pasó de volumen Docker nombrado a **bind mount**, como paso previo al split multiempresa (ver `../plan-multiempresa-y-backups.md` sección 2). El backend usa `DATABASE_URL=file:/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db` y `CLIENT_STORAGE_ROOT=/srv/storage/frodosoft`.
 
 ```
 server:
-  volumen SQLite: facturacion-web_sqlite_data -> /data
-  storage clientes: /srv/storage/clientes -> /srv/storage/clientes
+  bind mount unico: /srv/storage/frodosoft -> /srv/storage/frodosoft
+    (cubre tanto el storage de clientes como, ahora, la base SQLite)
   puerto: 127.0.0.1:4000 -> 4000
 
 client:
   puerto: 127.0.0.1:3007 -> 80
-
-volumen:
-  facturacion-web_sqlite_data
-  external: true
 ```
 
-> **Importante:** `external: true` es crítico — el volumen SQLite ya existía y contiene la base migrada. No debe eliminarse ni recrearse accidentalmente (ver advertencias más abajo).
+Ya no hay volumen Docker nombrado. El viejo `facturacion-web_sqlite_data` **sigue existiendo pero congelado** (no recibe más escrituras desde el 17/08) — se conserva por ahora como respaldo de la migración, no como base activa. Ver advertencias más abajo.
 
 ## 4. Base de datos SQLite
 
 | Elemento | Valor |
 |---|---|
-| Ruta real en el host | `/var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db` |
-| Ruta dentro del contenedor `facturacion_server` | `/data/facturacion.db` |
-| ORM | Prisma (`file:/data/facturacion.db`) |
+| Ruta real en el host (activa) | `/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db` |
+| Ruta dentro del contenedor `facturacion_server` | la misma (bind mount 1:1, ya no hay remapeo a `/data`) |
+| ORM | Prisma |
+| Volumen viejo (congelado, no usar) | `facturacion-web_sqlite_data` → `/var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db` |
 
-Tablas: `User`, `Emitter`, `EmitterDocument`, `PointOfSale`, `Client`, `Invoice`, `InvoiceItem`, `InvoiceFile`, `Payment`, `WsaaToken`, `Product`.
-
-La base fue migrada mediante un snapshot SQLite consistente y se comprobó con `PRAGMA integrity_check; = ok`. En una comprobación posterior existían registros en `Emitter`, `PointOfSale`, `Client`, `Product`, `Invoice`, `InvoiceItem`, `InvoiceFile` y `WsaaToken`. `User` y algunas otras tablas estaban vacías en ese momento.
+Tablas: `User`, `Emitter`, `EmitterDocument`, `PointOfSale`, `Client`, `Invoice`, `InvoiceItem`, `InvoiceFile`, `Payment`, `WsaaToken`, `Product`. Al 17/08 hay un solo `Emitter` real (`Rodriguez Vanesa Raquel`, id `cmsnneq2r0000mh2kshs64kro`) — ver `../plan-multiempresa-y-backups.md` sección 2.
 
 ## 5. Storage persistente de clientes
 
-Ruta del host: `/srv/storage/clientes` (montada tal cual dentro del contenedor backend).
+Ruta del host: `/srv/storage/frodosoft` (renombrado el 17/08, antes `/srv/storage/clientes`; montado tal cual dentro del contenedor backend). El nombre de la subcarpeta por emisor (`27345468272_Vanesa_Rodriguez`) **no se tocó** — es probable que el backend lo calcule a partir de CUIT/nombre, no está confirmado que sea seguro renombrarlo sin revisar el código del repo `Facturacion-Web`.
 
-Contiene material sensible: certificados y **claves privadas**. Ejemplo de estructura migrada:
+Contiene material sensible: certificados y **claves privadas**, y ahora también la base de datos. Estructura actual:
 
 ```
-/srv/storage/clientes/27345468272_Vanesa_Rodriguez/
+/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/
 ├── certificados/
 │   ├── cert.crt
 │   ├── privada.pem
 │   └── pedido.csr
-└── comprobantes/
-    ├── FACELE_0004_00000012-20293459887-request.xml
-    ├── FACELE_0004_00000012-20293459887.xml
-    └── FACELE_0004_00000012-20293459887.json
+├── comprobantes/
+│   ├── FACELE_0004_00000012-20293459887-request.xml
+│   ├── FACELE_0004_00000012-20293459887.xml
+│   └── FACELE_0004_00000012-20293459887.json
+└── database/
+    └── facturacion.db          ← base SQLite activa (desde el 17/08)
 ```
 
 ⚠️ **No debe publicarse en GitHub.**
 
 ## 6. Nginx del proyecto
 
-Archivo de sitio: `/etc/nginx/sites-available/facturacion-web`
+Dos sitios sirven Facturacion-Web ahora:
+
+**`facturacion-web`** (`/etc/nginx/sites-available/facturacion-web`, `server_name _;` catch-all — atiende la IP pública directa y sigue conviviendo con las rutas legacy `/kinetic/...`):
 
 ```nginx
 location /api/ {
@@ -92,14 +92,16 @@ location = /index.html {
 }
 ```
 
+**`app-frodosoft`** (`/etc/nginx/sites-available/app-frodosoft`, `server_name app.frodosoft.com.ar;` — copia versionada en [`../nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf)): mismas tres rutas, bajo el subdominio propio con HTTPS vía Cloudflare (modo Flexible). Este es el que hay que usar de acá en más; el catch-all queda como acceso legacy por IP.
+
 `/api/` se envía al backend (`127.0.0.1:4000`), `/` se envía al frontend (`127.0.0.1:3007`), e `/index.html` se sirve con cabeceras no-cache para reducir problemas de assets antiguos después de un despliegue.
 
 ## 7. CloudBeaver (acceso a la base de datos)
 
 Se agregó CloudBeaver como cliente web de base de datos, exclusivo para este proyecto. Compose: [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-web-cloudbeaver/docker-compose.yml).
 
-- Monta el volumen Docker **real** `facturacion-web_sqlite_data` (el mismo que usa `facturacion_server`/Prisma), en lectura/escritura — no es una copia.
-- Dentro del contenedor de CloudBeaver el archivo queda en `/db/facturacion-web/facturacion.db`.
+⚠️ **Pendiente de actualizar (17/08):** el compose de CloudBeaver todavía monta el volumen Docker `facturacion-web_sqlite_data`, que quedó **congelado** desde el cambio a bind mount (sección 3) — CloudBeaver hoy muestra una foto vieja de la base, no la real. Hay que editar su `docker-compose.yml` para que monte `/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database` en vez del volumen nombrado, y volver a levantarlo.
+
 - Acceso **solo por túnel SSH** (mismo criterio que Portainer/File Browser, ver `../vps/servidor-base.md`): `ssh -L 8978:127.0.0.1:8978 root@179.198.127.11` y luego `http://127.0.0.1:8978`.
 - Al ser lectura/escritura sobre la base en producción, usarlo con cuidado: cualquier edición manual impacta datos reales. Ver pendientes de backups en [`facturacion-web-pendientes.md`](facturacion-web-pendientes.md).
 
@@ -141,13 +143,13 @@ docker compose ps
 docker compose logs --tail=200 server
 docker compose logs --tail=100 client
 docker inspect facturacion_server --format '{{range .Mounts}}{{println .Type "|" .Name "|" .Source "->" .Destination}}{{end}}'
-sqlite3 /var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db ".tables"
-sqlite3 /var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db "PRAGMA integrity_check;"
-find /srv/storage/clientes -maxdepth 4 -type f
+sqlite3 /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db ".tables"
+sqlite3 /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db "PRAGMA integrity_check;"
+find /srv/storage/frodosoft -maxdepth 4 -type f
 nginx -t
 curl -I http://127.0.0.1
 curl -I http://127.0.0.1:3007
-curl -i http://127.0.0.1/api/clients
+curl -I -H "Host: app.frodosoft.com.ar" http://127.0.0.1/api/clients
 ```
 
 ## 12. Mapa rápido
@@ -155,15 +157,18 @@ curl -i http://127.0.0.1/api/clients
 ```
 APP:              /srv/docker/facturacion-web
 COMPOSE:          /srv/docker/facturacion-web/docker-compose.yml
-SQLITE REAL:      /var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db
-  contenedor:     /data/facturacion.db
-STORAGE EMPRESAS: /srv/storage/clientes
+SQLITE REAL:      /srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db
+  (bind mount 1:1, mismo path dentro y fuera del contenedor)
+SQLITE VIEJA (congelada, no usar): /var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db
+STORAGE EMPRESAS: /srv/storage/frodosoft
 CONTENEDORES:     facturacion_server, facturacion_client
 PUERTOS INTERNOS: 127.0.0.1:4000 -> backend
                   127.0.0.1:3007 -> frontend
-NGINX:            /etc/nginx/sites-available/facturacion-web (público: puerto 80)
+NGINX:            /etc/nginx/sites-available/facturacion-web (catch-all, IP directa)
+                  /etc/nginx/sites-available/app-frodosoft (server_name app.frodosoft.com.ar)
 GIT:              JP-Rev/Facturacion-Web, rama main
 IP PÚBLICA:       179.198.127.11
+DOMINIO:          https://app.frodosoft.com.ar
 ```
 
 ## 13. Backups heredados del servidor anterior
@@ -174,29 +179,27 @@ Antes de la migración existía un backup específico de Facturacion-Web: el scr
 
 ## 14. Arquitectura objetivo multiempresa
 
-Intención futura: usar un dominio propio (ej. `frodosoft.com.ar`) y dar acceso a cada empresa mediante rutas como `/vanesarodriguez` o `/latranqueraverde`, reservando `/admin` para administración.
+**Decisión tomada (17/08):** modelo Kinetic — un contenedor Docker por empresa (server + client), cada uno con su propia SQLite. Con hasta ~10 empresas esperadas, el overhead de RAM no es problema, y se gana aislamiento físico real (no solo un filtro `WHERE emitterId = ...`). Diseño completo, boceto del script de migración de datos y checklist en [`../plan-multiempresa-y-backups.md`](../plan-multiempresa-y-backups.md) sección 2.
 
-- Una sola aplicación, una base multiempresa.
-- Slug único por empresa/emisor.
-- Autorización en backend para impedir acceso cruzado entre empresas (el aislamiento de datos debe hacerse en backend, no solamente en la interfaz).
-- Nginx no necesitaría configuración individual por cliente: todas esas rutas pueden ir a la SPA React, que resuelve el slug.
+Dominio ya resuelto: `app.frodosoft.com.ar` (ver sección 6). Cuando haya una segunda empresa, sus rutas pasan a `app.frodosoft.com.ar/<slug>/` (como Kinetic), reservando `/admin` para administración. El aislamiento de datos entre empresas queda garantizado por tener una DB física distinta por contenedor, no solo por lógica de backend.
 
 ## 15. Advertencias críticas
 
-- ❌ No ejecutar `docker compose down -v` ni `docker volume rm facturacion-web_sqlite_data`: podría borrar la base de datos.
-- ❌ No reemplazar la SQLite activa por `/srv/docker/facturacion-web/data/facturacion.db` sin comprobar qué copia es la vigente.
-- ❌ No perder `/srv/storage/clientes`: allí están certificados, claves privadas y comprobantes persistentes.
+- ❌ No ejecutar `docker volume rm facturacion-web_sqlite_data`: aunque ya no es la base activa, se conserva como respaldo de la migración del 17/08 hasta validar bien el nuevo esquema.
+- ❌ No perder `/srv/storage/frodosoft`: allí están certificados, claves privadas, comprobantes **y ahora la base de datos activa** (`27345468272_Vanesa_Rodriguez/database/facturacion.db`).
 - ❌ No subir `.env`, `privada.pem`, certificados, tickets WSAA ni secretos a GitHub.
-- ⚠️ Antes de modificar `docker-compose.yml`, conservar las particularidades del VPS: loopback en puertos y volumen `external`.
-- ⚠️ Configurar y probar backups fuera del VPS para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.
+- ⚠️ Antes de modificar `docker-compose.yml`, conservar las particularidades del VPS: loopback en puertos, bind mount único a `/srv/storage/frodosoft`.
+- ⚠️ CloudBeaver todavía apunta al volumen viejo (congelado) — ver sección 7, pendiente de re-apuntar al bind mount nuevo.
+- ⚠️ Configurar y probar backups fuera del VPS para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez — ver `../plan-multiempresa-y-backups.md` sección 6.
 
-## 16. Estado actual resumido (13/08/2026)
+## 16. Estado actual resumido (17/08/2026)
 
-Facturacion-Web está migrada al VPS, los dos contenedores están operativos, la SQLite migrada es visible desde Prisma, `/srv/storage/clientes` está montado dentro del backend, Nginx sirve el frontend y enruta `/api` al backend, y el `git pull` desde GitHub funciona. El problema de caché de assets fue diagnosticado y corregido.
+Facturacion-Web migrada al VPS y operativa. Cambios del 17/08: subdominio propio `app.frodosoft.com.ar` con HTTPS (Cloudflare), SQLite pasada de volumen Docker nombrado a bind mount (paso previo al split multiempresa), primer usuario admin creado (`User` estaba vacía). Diseño del split de DB a modelo Kinetic ya decidido, pendiente de implementar en el repo `Facturacion-Web`.
 
 ### Pendientes
 
-- Configurar dominio y HTTPS.
-- Endurecer seguridad del VPS.
+- Re-apuntar CloudBeaver al bind mount nuevo (sección 7).
+- Implementar el split de DB a modelo Kinetic — ver `../plan-multiempresa-y-backups.md` sección 2.
+- Endurecer seguridad del VPS (SSH, ver `../vps/servidor-base.md`).
 - Establecer backups externos verificables.
-- Desarrollar autenticación/aislamiento multiempresa.
+- Confirmar si `CLIENT_STORAGE_ROOT`/nombre de subcarpeta por emisor está hardcodeado en el código antes de tocarlo más.

@@ -144,7 +144,10 @@ Checklist actualizado:
 - [x] Subdominio `vetadmin.frodosoft.com.ar` — activo y probado. Requirió cambiar el modo SSL/TLS de Cloudflare de "Full" a "Flexible" (con "Full" tira 522, porque el VPS no tiene nada escuchando HTTPS en :443).
 - [x] `vetadmin_client`/`vetadmin_server` ya no están en `0.0.0.0` — `server` sin puerto publicado, `client` en `127.0.0.1:3008`.
 - [x] UFW revisado — está **activo** (no inactivo como se creía), con `22/80/443/8443/8081/8979` permitidos; no bloqueaba nada de esto.
-- [ ] Agregar subdominio `app.frodosoft.com.ar` (Facturacion-Web) — ver `proyectos/facturacion-web-pendientes.md` sección 1. Mismo checklist que Kinetic/Vet-Admin: DNS proxied en Cloudflare + `nginx/app-frodosoft.conf` en este repo.
+- [x] Subdominio `app.frodosoft.com.ar` (Facturacion-Web) — activo y probado (17/08).
+- [x] SQLite de Facturacion-Web pasada de volumen Docker nombrado a bind mount (`/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db`) — paso previo al split, ver sección 2.
+- [x] Storage `clientes` → `frodosoft` renombrado (17/08) — ver sección 3, aunque falta terminar de aplicar el resto de esa sección (Vet-Admin todavía no tiene su carpeta de storage).
+- [x] CloudBeaver de Facturacion-Web re-apuntado al bind mount nuevo (dejó de mirar el volumen viejo congelado).
 - [ ] El archivo `/etc/nginx/sites-available/facturacion-web` sigue mezclando Facturacion-Web y Kinetic por path — cuando Facturacion-Web tenga su propio subdominio, evaluar sacar de ahí las rutas `/kinetic/...` legacy (dejarían de usarse si todo pasa a `kinetic.frodosoft.com.ar`).
 - [ ] Proxyar en Cloudflare `frodosoft.com.ar` y `www.frodosoft.com.ar` (hoy "DNS only", exponen la IP real) — menor, no urgente.
 - [ ] Confirmar que ningún otro contenedor quedó publicado en `0.0.0.0` por error (repasar `docker ps` completo periódicamente).
