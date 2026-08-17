@@ -8,9 +8,21 @@ Descubierto el 17/08 al revisar `server/src/app.js` del repo `JP-Rev/Facturacion
 
 Esto ya era así antes, pero el subdominio HTTPS que armamos hoy (`app.frodosoft.com.ar`) lo hace más fácil de encontrar.
 
-**Mitigación aplicada (17/08):** Basic Auth en Nginx sobre los dos sitios que sirven Facturacion-Web (`app-frodosoft.conf` y `facturacion-web-catchall.conf`), reutilizando el mismo `.htpasswd_admin_tools` de las herramientas admin. **Es un parche, no una solución** — sigue sin haber autenticación real en el backend. No sacar el `auth_basic` de esos sitios hasta implementar auth real (JWT o sesión) en `server/src/app.js`, y de paso filtrar `keyPassword`/`smtpPassword` para que `GET /api/emitters` no los devuelva nunca al frontend.
+**Mitigación aplicada (17/08):** Basic Auth en Nginx sobre los dos sitios que sirven Facturacion-Web (`app-frodosoft.conf` y `facturacion-web-catchall.conf`), reutilizando el mismo `.htpasswd_admin_tools` de las herramientas admin. Es un parche, no la solución final.
+
+**Fix real implementado (17/08, mismo día):** JWT en cookie httpOnly, `requireAuth` en todas las rutas `/api/*`, `GET/POST/PUT /api/emitters` ya no exponen `keyPassword`/`smtpPassword`. Detalle completo en `CLAUDE.md` del repo `Facturacion-Web`, sección "Autenticacion real". Probado localmente de punta a punta (backend real + SQLite temporal), **no probado todavía desde el navegador en producción** — hacerlo antes de sacar el `auth_basic` de Nginx (dejarlo puesto como red de seguridad hasta confirmar).
 
 Esto se conecta directo con la sección 2 (split multiempresa): la elección de modelo (contenedor por empresa vs. shared-DB) también afecta qué tan grave es un futuro bug de autorización — con contenedor por empresa, un fallo de auth solo expone los datos de esa empresa, no los de todas.
+
+## 0b. 🔴 Incidente: Compose confundió proyectos por nombre de carpeta repetido
+
+Durante el cutover de Facturacion-Web al modelo Kinetic (17/08), `docker compose up -d --build` corrido desde `/srv/docker/facturacion-web/clientes/VanesaRodriguez/` **recreó/destruyó** `kinetic_vr_server` y `kinetic_vr_client` (los contenedores reales de Kinetic para esa misma empresa) en vez de crear los de Facturacion-Web.
+
+**Causa:** Docker Compose deriva el nombre de proyecto del nombre de la carpeta actual si no se especifica explícitamente. `VanesaRodriguez` es el nombre de carpeta de cliente tanto en `kinetic/clientes/VanesaRodriguez/` como en `facturacion-web/clientes/VanesaRodriguez/` — mismo nombre de proyecto derivado ("vanesarodriguez") en las dos apps. Compose vio los contenedores de Kinetic como si fueran el estado previo del propio stack de Facturacion-Web y los reemplazó.
+
+**Recuperación:** sin pérdida de datos — los bind mounts (`/srv/storage/kinetic/VanesaRodriguez/`) quedaron intactos, solo hubo que volver a `docker compose up -d --build` desde la carpeta de Kinetic para recrear los contenedores.
+
+**Fix aplicado (mismo día, en ambos repos):** se agregó `name:` explícito a **todos** los `docker-compose.yml` de `clientes/<slug>/` en `Facturacion-Web` y en `Kinetic` (los ya existentes y los `_template/`), con un nombre de proyecto único por app+slug (ej. `facturacion-web-vanesarodriguez`, `kinetic-vanesarodriguez`). Esto es obligatorio para **cualquier** app que use este patrón de `clientes/<slug>/` — incluida Vet-Admin cuando pase a multiempresa (ver sección 5): agregar `name:` desde el primer cliente, no esperar a que choque.
 
 ## 1. Estado por proyecto
 
@@ -149,6 +161,9 @@ cd /srv/docker/facturacion-web
 cp -r clientes/_template clientes/NuevaEmpresa
 
 # Editar clientes/NuevaEmpresa/docker-compose.yml:
+#   - name: facturacion-web-SLUG -> nombre real (OBLIGATORIO, ver seccion 0b -- sin
+#     esto Compose puede confundir el proyecto con el de otra app que use el mismo
+#     nombre de carpeta de cliente, y recrear/borrar sus contenedores)
 #   - container_name: facturacion_SLUG_server / facturacion_SLUG_client -> nombre real
 #   - CUIT_SLUG en DATABASE_URL y en el bind mount -> ej. 20111222333_NuevaEmpresa
 #   - PORT del client -> siguiente puerto libre en el rango 3020+
@@ -269,7 +284,7 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 - [x] Desplegar `nginx/vetadmin-frodosoft.conf` en el VPS.
 - [x] Confirmado: `vetadmin.frodosoft.com.ar` funciona por HTTPS (vía Cloudflare); documentado en `proyectos/vet-admin.md`.
 - [ ] Confirmar explícitamente que `179.198.127.11:3008`/`:4010` ya no responden desde afuera (se infiere del cambio de binding, pero no se hizo la prueba directa desde un navegador externo).
-- [ ] Llevar Vet-Admin al modelo multiempresa de Kinetic (DB y stack por cliente) — trabajo de código, no de infra.
+- [ ] Llevar Vet-Admin al modelo multiempresa de Kinetic (DB y stack por cliente) — trabajo de código, no de infra. **Importante:** cuando se arme `clientes/_template/` para Vet-Admin, agregar `name:` explícito desde el primer cliente (ver incidente en sección 0b — un nombre de carpeta de cliente repetido entre apps puede hacer que Compose recree/borre contenedores de otra app).
 
 ## 6. Backups — plan a definir
 
