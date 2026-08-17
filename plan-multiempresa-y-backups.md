@@ -14,25 +14,78 @@ Punto de partida al 17 de agosto de 2026: ya hay dominio (`frodosoft.com.ar`) fu
 
 ## 2. Facturacion-Web → split de base de datos
 
-Hoy: una sola base (`/var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db`) con todos los `Emitter` mezclados — ver `proyectos/facturacion-web.md`. Pasar al modelo de Kinetic implica varias decisiones de arquitectura, no solo mover archivos:
+Hoy: una sola base (`/var/lib/docker/volumes/facturacion-web_sqlite_data/_data/facturacion.db`) con todos los `Emitter` mezclados — ver `proyectos/facturacion-web.md`. **Decisión tomada (17/08): modelo Kinetic, un contenedor por empresa.** Con hasta ~10 empresas esperadas, el overhead de RAM de un stack Docker por cliente no es un problema real, y a cambio se gana aislamiento físico de verdad (no solo un `WHERE emitterId = ...` en cada query) — cada empresa corre su propio proceso, su propia DB, sin forma de que un bug cruce datos entre clientes.
 
-### 2.1 Preguntas de diseño a resolver (bloquean el trabajo de código)
+### 2.1 Arquitectura decidida
 
-- **¿Un contenedor por empresa (como Kinetic) o un solo backend que abre distintos archivos SQLite según el slug de la URL?** Kinetic levanta un stack Docker completo por cliente; Facturacion-Web hoy es un único `facturacion_server` para todos. Cambiar al modelo Kinetic implica generar un `docker-compose.yml` por empresa (como `clientes/<slug>/` en Kinetic) y automatizar el alta de un nuevo cliente.
-- **¿Cómo se migran los datos existentes?** Hay que particionar cada tabla (`Client`, `Invoice`, `InvoiceItem`, `InvoiceFile`, `Payment`, `PointOfSale`, `WsaaToken`, `Product`) por `emitterId`/`Emitter`, crear una SQLite nueva por empresa con el mismo schema (`prisma migrate deploy`) y volcar solo las filas de esa empresa. Requiere un script de migración con verificación (`PRAGMA integrity_check`) antes de dar de baja la base compartida.
-- **Rutas y Nginx.** Pasar de `location /` + `location /api/` genéricos a un subdominio dedicado `app.frodosoft.com.ar` con `location /<slug>/` por empresa y trailing-slash stripping (mismo patrón que `nginx/kinetic-frodosoft.conf` y `proyectos/kinetic.md` sección 10). Ver `proyectos/facturacion-web-pendientes.md` sección 1.
+- **Un `docker-compose.yml` por empresa**, igual estructura que `clientes/<slug>/` en Kinetic: `server` (Node/Express/Prisma) sin puerto publicado al host (solo red interna), `client` (Nginx + build de React) en `127.0.0.1:<puerto>`.
+- **SQLite por bind mount, no volumen Docker nombrado** (cambio respecto al esquema actual). Kinetic usa bind mount porque es más simple de backupear (es un archivo cualquiera en el filesystem del host, no hay que pasar por `docker volume`/`_data`) y de inspeccionar. Cada empresa: `/srv/storage/frodosoft/<slug>/database/facturacion.db`.
+- **Rango de puertos para los `client` de Facturacion-Web:** `3020`, `3021`, `3022`... (Kinetic ya usa 3010/3011, Vet-Admin usa 3008 — se elige un rango separado para no pisarse).
+- **Nginx:** subdominio `app.frodosoft.com.ar` (ya armado, ver `proyectos/facturacion-web-pendientes.md`), con `location /<slug>/` por empresa y trailing-slash stripping — mismo patrón exacto que `nginx/kinetic-frodosoft.conf` y `proyectos/kinetic.md` sección 10.
+- **Slug:** cada `Emitter` necesita un slug único y estable (ej. `vanesarodriguez`). Puede coincidir en texto con un slug de Kinetic (son namespaces separados, `app.frodosoft.com.ar/vanesarodriguez/` no choca con `kinetic.frodosoft.com.ar/VanesaRodriguez/`), pero es una decisión de código: agregar el campo a `Emitter` si no existe.
 
-### 2.2 Esto es trabajo de código, no solo de infra
+### 2.2 Estructura de carpetas resultante (espejo de Kinetic)
 
-El split de la base y el cambio de arquitectura del backend viven en el repo `JP-Rev/Facturacion-Web`, no en este repo de infraestructura. Este repo (`Infra-Notes-VPS-Hostinger`) documenta el resultado (como ya hace con Kinetic), pero el código (Prisma, rutas, Dockerfile) hay que tocarlo en el otro repo.
+```
+/srv/docker/facturacion-web/
+├── server/                          ← código fuente compartido (Dockerfile, Prisma schema)
+├── client/                          ← código fuente compartido (Dockerfile, src React)
+├── clientes/
+│   ├── _template/
+│   │   └── docker-compose.yml       ← copiar para cada empresa nueva
+│   └── <slug>/
+│       ├── docker-compose.yml
+│       └── .env                     ← gitignoreado
 
-### 2.3 Checklist (nada ejecutado todavía)
+/srv/storage/frodosoft/<slug>/
+├── database/facturacion.db          ← SQLite propia de esa empresa
+├── certificados/                    ← cert.crt, privada.pem, pedido.csr
+└── comprobantes/                    ← XML/JSON de facturas emitidas
+```
 
-- [ ] Decidir el modelo de contenedores (uno por empresa vs. multi-tenant en un solo backend).
-- [ ] Listar los `Emitter` actuales en la base compartida (`sqlite3 ... "SELECT id, name FROM Emitter;"`).
-- [ ] Escribir y probar el script de partición de datos por empresa.
-- [ ] Adaptar Prisma/backend al nuevo modelo elegido.
-- [ ] Nuevo esquema de Nginx: subdominio `app.frodosoft.com.ar` + `/<slug>/` por empresa, como Kinetic.
+### 2.3 Migración de datos (boceto de script — a probar y refinar antes de correr en real)
+
+Por cada `Emitter` de la base compartida:
+
+1. **Listar emisores:** `sqlite3 facturacion.db "SELECT id, name FROM Emitter;"` → asignar un slug a cada uno (decisión manual, no automática).
+2. **Crear la DB nueva con el schema correcto:** correr `npx prisma migrate deploy` (del repo `Facturacion-Web`) apuntando `DATABASE_URL` al archivo nuevo y vacío — esto crea todas las tablas sin datos.
+3. **Copiar solo las filas de esa empresa**, usando `ATTACH DATABASE` de SQLite para copiar entre los dos archivos en una sola sesión, respetando el orden de FKs:
+
+   ```sql
+   ATTACH DATABASE '/ruta/compartida/facturacion.db' AS old;
+   ATTACH DATABASE '/srv/storage/frodosoft/<slug>/database/facturacion.db' AS new;
+
+   INSERT INTO new.Emitter     SELECT * FROM old.Emitter     WHERE id = '<emitterId>';
+   INSERT INTO new.PointOfSale SELECT * FROM old.PointOfSale WHERE emitterId = '<emitterId>';
+   INSERT INTO new.Client      SELECT * FROM old.Client      WHERE emitterId = '<emitterId>';
+   INSERT INTO new.Product     SELECT * FROM old.Product     WHERE emitterId = '<emitterId>';
+   INSERT INTO new.Invoice     SELECT * FROM old.Invoice     WHERE emitterId = '<emitterId>';
+   INSERT INTO new.InvoiceItem SELECT * FROM old.InvoiceItem WHERE invoiceId IN (SELECT id FROM new.Invoice);
+   INSERT INTO new.InvoiceFile SELECT * FROM old.InvoiceFile WHERE invoiceId IN (SELECT id FROM new.Invoice);
+   INSERT INTO new.Payment     SELECT * FROM old.Payment     WHERE invoiceId IN (SELECT id FROM new.Invoice);
+   INSERT INTO new.WsaaToken   SELECT * FROM old.WsaaToken   WHERE emitterId = '<emitterId>';
+   INSERT INTO new.User        SELECT * FROM old.User        WHERE companyId = '<emitterId>';
+   ```
+
+   (Nombres de columnas/FKs a confirmar contra el `schema.prisma` real antes de correrlo — esto es un boceto basado en las tablas conocidas por `proyectos/facturacion-web.md`.)
+
+4. **Verificar:** `PRAGMA integrity_check;` en la base nueva, y comparar counts (`SELECT COUNT(*) FROM Invoice` en vieja filtrada vs. nueva) antes de dar por buena la migración de esa empresa.
+5. **Mover el storage** de esa empresa (`certificados/`, `comprobantes/`) de `/srv/storage/frodosoft/<carpeta_vieja>/` a `/srv/storage/frodosoft/<slug>/` (ver sección 3 para el rename general de `clientes` → `frodosoft`).
+6. **No borrar la base compartida** hasta validar TODAS las empresas migradas y tener backup — queda como fallback de lectura.
+
+### 2.4 Esto es trabajo de código, no solo de infra
+
+El split de la base, el cambio de arquitectura del backend (`server` sin publicar puerto, resolución de la DB propia por proceso) y el script de migración final viven en el repo `JP-Rev/Facturacion-Web`, no en este repo de infraestructura. Este repo (`Infra-Notes-VPS-Hostinger`) documenta el diseño acordado y el resultado final (como ya hace con Kinetic), pero el código (Prisma, rutas, Dockerfile) hay que tocarlo en el otro repo — necesita agregar ese repo a la sesión para trabajarlo.
+
+### 2.5 Checklist
+
+- [x] Decidir el modelo de contenedores — **uno por empresa, modelo Kinetic** (17/08, volumen esperado ~10 empresas).
+- [x] Decidir SQLite por bind mount (no volumen Docker nombrado) y rango de puertos (`3020+`).
+- [ ] Listar los `Emitter` actuales en la base compartida y asignarles slug (`sqlite3 ... "SELECT id, name FROM Emitter;"`).
+- [ ] Agregar campo `slug` único a `Emitter` en el schema de Prisma (repo `Facturacion-Web`).
+- [ ] Escribir y probar el script de partición de datos por empresa (boceto en sección 2.3).
+- [ ] Adaptar Dockerfile/compose del repo `Facturacion-Web` al modelo por cliente (`clientes/_template/`, como Kinetic).
+- [ ] Nuevo esquema de Nginx: `location /<slug>/` por empresa en `nginx/app-frodosoft.conf`, como Kinetic.
 - [ ] Migrar storage de clientes (ver sección 3).
 - [ ] Dar de baja la base compartida solo después de validar que las nuevas bases por empresa están completas y con backup.
 
