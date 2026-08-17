@@ -10,7 +10,7 @@ Esto ya era así antes, pero el subdominio HTTPS que armamos hoy (`app.frodosoft
 
 **Mitigación aplicada (17/08):** Basic Auth en Nginx sobre los dos sitios que sirven Facturacion-Web (`app-frodosoft.conf` y `facturacion-web-catchall.conf`), reutilizando el mismo `.htpasswd_admin_tools` de las herramientas admin. Es un parche, no la solución final.
 
-**Fix real implementado (17/08, mismo día):** JWT en cookie httpOnly, `requireAuth` en todas las rutas `/api/*`, `GET/POST/PUT /api/emitters` ya no exponen `keyPassword`/`smtpPassword`. Detalle completo en `CLAUDE.md` del repo `Facturacion-Web`, sección "Autenticacion real". Probado localmente de punta a punta (backend real + SQLite temporal), **no probado todavía desde el navegador en producción** — hacerlo antes de sacar el `auth_basic` de Nginx (dejarlo puesto como red de seguridad hasta confirmar).
+**Fix real implementado y desplegado (17/08, mismo día):** JWT en cookie httpOnly, `requireAuth` en todas las rutas `/api/*`, `GET/POST/PUT /api/emitters` ya no exponen `keyPassword`/`smtpPassword`. Detalle completo en `CLAUDE.md` del repo `Facturacion-Web`, sección "Autenticacion real". Probado localmente de punta a punta (backend real + SQLite temporal) y desplegado en producción. **El `auth_basic` de Nginx ya se sacó** (`nginx/app-frodosoft.conf` y `nginx/facturacion-web-catchall.conf`) — el login real de la app es ahora la única barrera.
 
 Esto se conecta directo con la sección 2 (split multiempresa): la elección de modelo (contenedor por empresa vs. shared-DB) también afecta qué tan grave es un futuro bug de autorización — con contenedor por empresa, un fallo de auth solo expone los datos de esa empresa, no los de todas.
 

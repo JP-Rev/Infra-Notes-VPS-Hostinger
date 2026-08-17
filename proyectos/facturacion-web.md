@@ -75,7 +75,7 @@ Contiene material sensible: certificados y **claves privadas**, y ahora también
 
 ## 6. Nginx del proyecto
 
-⚠️ **Ambos sitios llevan `auth_basic` desde el 17/08** — parche de emergencia porque el backend no tiene autenticación propia (ver `../plan-multiempresa-y-backups.md` sección 0). No sacarlo hasta que `server/src/app.js` tenga auth real.
+Ambos sitios llevaron `auth_basic` como parche de emergencia entre el hallazgo (backend sin autenticación propia) y la implementación de auth real (mismo día, 17/08) — ya se sacó, ver sección 15.
 
 Dos sitios sirven Facturacion-Web ahora:
 
@@ -188,7 +188,7 @@ Dominio ya resuelto: `app.frodosoft.com.ar` (ver sección 6). Cuando haya una se
 
 ## 15. Advertencias críticas
 
-- 🔴 **El backend no tiene autenticación propia** (`server/src/app.js` no valida sesión/token en ninguna ruta) — el login del frontend es solo cosmético. Mitigado con `auth_basic` en Nginx (sección 6), pero no sacar ese parche hasta implementar auth real. Ver `../plan-multiempresa-y-backups.md` sección 0.
+- ✅ **Autenticación real implementada** (17/08): JWT en cookie httpOnly, `requireAuth` en todas las rutas `/api/*`, `keyPassword`/`smtpPassword` ya no se exponen por la API. El parche `auth_basic` de Nginx ya se sacó. Ver `../plan-multiempresa-y-backups.md` sección 0 y `CLAUDE.md` del repo `Facturacion-Web`.
 - ❌ No ejecutar `docker volume rm facturacion-web_sqlite_data`: aunque ya no es la base activa, se conserva como respaldo de la migración del 17/08 hasta validar bien el nuevo esquema.
 - ❌ No perder `/srv/storage/frodosoft`: allí están certificados, claves privadas, comprobantes **y ahora la base de datos activa** (`27345468272_Vanesa_Rodriguez/database/facturacion.db`).
 - ❌ No subir `.env`, `privada.pem`, certificados, tickets WSAA ni secretos a GitHub.
@@ -202,7 +202,6 @@ Facturacion-Web migrada al VPS y operativa. Cambios del 17/08: subdominio propio
 
 ### Pendientes
 
-- 🔴 Implementar autenticación real en el backend (hoy solo mitigado con Basic Auth en Nginx) — ver `../plan-multiempresa-y-backups.md` sección 0.
 - Implementar el split de DB a modelo Kinetic — ver `../plan-multiempresa-y-backups.md` sección 2.
 - Endurecer seguridad del VPS (SSH, ver `../vps/servidor-base.md`).
 - Establecer backups externos verificables.
