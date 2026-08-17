@@ -2,6 +2,16 @@
 
 Punto de partida al 17 de agosto de 2026: ya hay dominio (`frodosoft.com.ar`) funcionando (usado en `proyectos/kinetic.md`). Este documento junta, en un solo lugar, la revisión pendiente de los tres proyectos alojados en el VPS, el reordenamiento de `/srv/storage` y el plan de backups. Es un documento de trabajo — se va a ir marcando qué está hecho y qué falta.
 
+## 0. 🔴 Crítico: Facturacion-Web no tiene autenticación real en el backend
+
+Descubierto el 17/08 al revisar `server/src/app.js` del repo `JP-Rev/Facturacion-Web`: **ninguna ruta `/api/*` valida sesión ni token**. El login del frontend (`App.jsx`) es cosmético — compara usuario/contraseña contra un array en `localStorage` del navegador, pero nunca se lo manda al backend. Cualquiera con la URL puede leer/editar/borrar clientes, facturas, productos y emisores, emitir facturas reales contra ARCA, y `GET /api/emitters` devuelve `keyPassword`/`smtpPassword` en texto plano (el `.pem` de la clave privada en sí no parece servible por HTTP, pero la contraseña que lo protege sí queda expuesta).
+
+Esto ya era así antes, pero el subdominio HTTPS que armamos hoy (`app.frodosoft.com.ar`) lo hace más fácil de encontrar.
+
+**Mitigación aplicada (17/08):** Basic Auth en Nginx sobre los dos sitios que sirven Facturacion-Web (`app-frodosoft.conf` y `facturacion-web-catchall.conf`), reutilizando el mismo `.htpasswd_admin_tools` de las herramientas admin. **Es un parche, no una solución** — sigue sin haber autenticación real en el backend. No sacar el `auth_basic` de esos sitios hasta implementar auth real (JWT o sesión) en `server/src/app.js`, y de paso filtrar `keyPassword`/`smtpPassword` para que `GET /api/emitters` no los devuelva nunca al frontend.
+
+Esto se conecta directo con la sección 2 (split multiempresa): la elección de modelo (contenedor por empresa vs. shared-DB) también afecta qué tan grave es un futuro bug de autorización — con contenedor por empresa, un fallo de auth solo expone los datos de esa empresa, no los de todas.
+
 ## 1. Estado por proyecto
 
 | Proyecto | Multiempresa hoy | Modelo de DB | Objetivo |
