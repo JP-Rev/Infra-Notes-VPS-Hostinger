@@ -101,12 +101,15 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 - Confirmado: es solo de prueba, nadie depende de esas URLs directas todavía — se puede cortar el acceso directo apenas el proxy de Nginx esté andando, sin coordinar downtime.
 - Decisión: subdominio `vetadmin.frodosoft.com.ar` (mismo esquema que Kinetic), no ruta bajo el dominio principal.
 
+- [x] Confirmar cómo el frontend de `vetadmin_client` llama a la API — resuelto: el `client` tiene su propio Nginx interno (`server/client/nginx.conf`, imagen `nginx:1.30`) que ya proxea `location /api/` a `http://server:4000` por la red Docker interna `vetadmin_net`. El frontend usa rutas relativas `/api`, no pega directo al puerto publicado. Conclusión: `vetadmin_server` **no necesita ningún puerto publicado al host** — igual que `kinetic_<slug>_server`.
+- [x] Escribir `nginx/vetadmin-frodosoft.conf` en este repo (mismo patrón que `nginx/kinetic-frodosoft.conf`) — hecho, apunta a `127.0.0.1:3008` (el `client`).
+
 ### Checklist
 
 - [ ] Agregar DNS `vetadmin.frodosoft.com.ar` en Cloudflare (igual que se hizo para `kinetic.frodosoft.com.ar`).
-- [ ] Confirmar cómo el frontend de `vetadmin_client` llama a la API (¿ruta relativa `/api` proxeada internamente, o URL absoluta a `SERVER_PORT`?) antes de escribir el server block de Nginx, para no romper el frontend al cambiar el mapeo de puertos.
-- [ ] Escribir `nginx/vetadmin-frodosoft.conf` en este repo (mismo patrón que `nginx/kinetic-frodosoft.conf`).
-- [ ] Recién después de que Nginx proxee correctamente: editar `docker-compose.yml` para publicar `server`/`client` en `127.0.0.1` en vez de `0.0.0.0`, y `docker compose up -d`.
+- [ ] Editar `/srv/docker/vet-admin/docker-compose.yml`: sacar el bloque `ports` completo de `server` (no debe publicar nada al host) y cambiar el de `client` a `"127.0.0.1:${CLIENT_PORT:-3008}:80"`. `docker compose up -d` para aplicar.
+- [ ] Copiar `nginx/vetadmin-frodosoft.conf` a `/etc/nginx/sites-available/`, symlink a `sites-enabled/`, `nginx -t && systemctl reload nginx`.
+- [ ] Confirmar que ya no responde nada en `179.198.127.11:3008`/`:4010` desde afuera, y que `vetadmin.frodosoft.com.ar` sí funciona.
 - [ ] Llevar Vet-Admin al modelo multiempresa de Kinetic (DB y stack por cliente) — trabajo de código, no de infra.
 
 ## 6. Backups — plan a definir
