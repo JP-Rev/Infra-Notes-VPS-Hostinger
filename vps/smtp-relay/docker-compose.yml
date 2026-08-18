@@ -1,0 +1,34 @@
+# Relay SMTP compartido (Postfix -> Mailgun) para TODAS las apps del VPS.
+# Ver ../smtp-relay.md para como conectarse desde una app en Docker
+# (OJO: no es tan simple como "localhost:2525").
+#
+# Deploy en el VPS:
+#   mkdir -p /srv/docker/smtp-relay/secrets
+#   cd /srv/docker/smtp-relay
+#   # (clonar/copiar este archivo y crear secrets/mailgun_smtp_password.txt -- ver smtp-relay.md)
+#   docker compose up -d
+#
+# "name:" explicito -- ver plan-multiempresa-y-backups.md seccion 0b para
+# por que es obligatorio en todo compose de este VPS (incidente real del
+# 17/08 con nombres de proyecto repetidos).
+name: smtp-relay
+
+services:
+  smtp-relay:
+    image: boky/postfix:latest
+    container_name: smtp-relay
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:2525:25"
+    environment:
+      ALLOWED_SENDER_DOMAINS: "mail.frodosoft.com.ar"
+      RELAYHOST: "[smtp.mailgun.org]:587"
+      RELAYHOST_USERNAME: "noreply@mail.frodosoft.com.ar"
+      RELAYHOST_PASSWORD_FILE: "/run/secrets/mailgun_smtp_password"
+      POSTFIX_smtp_tls_security_level: "encrypt"
+    secrets:
+      - mailgun_smtp_password
+
+secrets:
+  mailgun_smtp_password:
+    file: ./secrets/mailgun_smtp_password.txt

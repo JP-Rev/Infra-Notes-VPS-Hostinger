@@ -93,10 +93,11 @@ Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:1
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
 - Establecer backups externos verificables (no solo locales en `/srv/backups`), para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.
 - Cron de backups periódicos (base de datos + resto del servidor) — pendiente, ver [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
+- Desplegar el relay SMTP compartido (Mailgun) — ver sección 9.
 
 ## 8. Cómo desplegar las herramientas de este repo en el VPS
 
-Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, File Browser, CloudBeaver). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
+Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, File Browser, CloudBeaver, relay SMTP). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
 
 ```bash
 git clone https://github.com/JP-Rev/Infra-Notes-VPS-Hostinger /srv/infra-notes
@@ -106,3 +107,9 @@ cd /srv/infra-notes/proyectos/facturacion-web-cloudbeaver && docker compose up -
 ```
 
 Para actualizar más adelante: `cd /srv/infra-notes && git pull`.
+
+## 9. Relay SMTP compartido (Mailgun)
+
+Contenedor Postfix (`boky/postfix`) en `/srv/docker/smtp-relay` que cualquier app del VPS puede usar para mandar mail (recuperación de contraseña, notificaciones), sin que cada una guarde sus propias credenciales de Mailgun. Dominio verificado: `mail.frodosoft.com.ar`.
+
+Documento completo, con el detalle de cómo conectarse desde una app dentro de un contenedor Docker (no es simplemente `localhost:2525`) y el estado por app: [`smtp-relay.md`](smtp-relay.md). Compose: [`smtp-relay/docker-compose.yml`](smtp-relay/docker-compose.yml).
