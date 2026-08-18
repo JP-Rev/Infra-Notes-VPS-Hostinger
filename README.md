@@ -24,7 +24,7 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 - [`proyectos/facturacion-web.md`](proyectos/facturacion-web.md) / [`proyectos/facturacion-web-pendientes.md`](proyectos/facturacion-web-pendientes.md) — Facturacion-Web: estado e infraestructura pendiente (subdominio, split de DB).
 - [`proyectos/kinetic.md`](proyectos/kinetic.md) — Kinetic: modelo de referencia multiempresa (DB y stack Docker por cliente).
 - [`proyectos/vet-admin.md`](proyectos/vet-admin.md) — Vet-Admin: estado actual (instancia única) y pendiente de multiempresa.
-- [`vps/smtp-relay.md`](vps/smtp-relay.md) — relay SMTP compartido (Mailgun) para que **cualquier app** del VPS mande mail (recuperación de contraseña, notificaciones). Documento de referencia enlazado desde el `CLAUDE.md` de las 3 apps.
+- [`vps/mail.md`](vps/mail.md) — relay SMTP compartido (Mailgun) para que **cualquier app** del VPS mande mail (recuperación de contraseña, notificaciones). Documento de referencia enlazado desde el `CLAUDE.md` de las 3 apps.
 
 ## Proyectos alojados
 

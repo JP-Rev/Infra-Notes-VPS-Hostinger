@@ -110,6 +110,6 @@ Para actualizar más adelante: `cd /srv/infra-notes && git pull`.
 
 ## 9. Relay SMTP compartido (Mailgun)
 
-Contenedor Postfix (`boky/postfix`) en `/srv/docker/smtp-relay` que cualquier app del VPS puede usar para mandar mail (recuperación de contraseña, notificaciones), sin que cada una guarde sus propias credenciales de Mailgun. Dominio verificado: `mail.frodosoft.com.ar`.
+Contenedor Postfix (`boky/postfix`) en `/srv/docker/mail` que cualquier app del VPS puede usar para mandar mail (recuperación de contraseña, notificaciones), sin que cada una guarde sus propias credenciales de Mailgun. Dominio verificado: `mail.frodosoft.com.ar`.
 
-Documento completo, con el detalle de cómo conectarse desde una app dentro de un contenedor Docker (no es simplemente `localhost:2525`) y el estado por app: [`smtp-relay.md`](smtp-relay.md). Compose: [`smtp-relay/docker-compose.yml`](smtp-relay/docker-compose.yml).
+Documento completo, con el detalle de cómo conectarse desde una app dentro de un contenedor Docker (no es simplemente `localhost:2525`) y el estado por app: [`mail.md`](mail.md). Compose: [`mail/docker-compose.yml`](mail/docker-compose.yml).
