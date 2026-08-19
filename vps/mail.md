@@ -51,13 +51,26 @@ No hace falta usuario/contraseña desde la app: el relay confía en cualquiera q
 - El puerto del relay nunca se expone a Internet — solo accesible desde el propio VPS.
 - Si en algún momento hay que rotar la contraseña de Mailgun, se cambia en un solo lugar, no en 3 apps.
 
-## Estado (17/08/2026)
+## Estado (19/08/2026)
 
 - [x] Dominio `mail.frodosoft.com.ar` verificado en Mailgun (registros DNS ya cargados en Cloudflare).
-- [ ] Contenedor `mail` desplegado en el VPS.
+- [x] Contenedor `mail` desplegado en el VPS y **probado con envío real** (confirmado por el usuario el 19/08).
 - [ ] Facturacion-Web: implementar recuperación de contraseña (endpoint de solicitud + reset, campo de token en `User`, pantalla de frontend, mailer apuntando a este relay). Se hace en la sesión de Claude Code de ese repo — este documento es la referencia de "cómo mandar el mail", no reemplaza el trabajo de código ahí.
 - [ ] Vet-Admin: mismo trabajo que Facturacion-Web (ya tiene auth real con `User.passwordHash`/JWT, le falta lo mismo: reset endpoints + frontend + mailer).
 - [ ] Kinetic: **no aplica todavía** — hoy usa una sola contraseña compartida por consultorio (`APP_PASSWORD`, sin tabla de usuarios ni email de nadie guardado). Recuperación por mail no tiene sentido hasta decidir si se migra a usuarios reales (cambio de arquitectura más grande, se evalúa en la sesión de Kinetic). Mientras tanto, la "recuperación" sigue siendo manual: cambiar `APP_PASSWORD` en el `.env` del cliente y redesplegar.
+
+## Checklist sugerida para implementar "recuperación de contraseña" en cada app
+
+Esto es una guía de forma, no una instrucción rígida — cada sesión de app la adapta a su propio schema/stack. Pensada para que Facturacion-Web y Vet-Admin (los dos casos que aplican hoy) no diverjan innecesariamente en el diseño:
+
+1. **Campos en `User`** (Prisma): `resetToken` (string, nullable) + `resetTokenExpiresAt` (datetime, nullable). No reusar el JWT de sesión como token de reset — son propósitos distintos (uno autentica, el otro autoriza un cambio de contraseña puntual).
+2. **`POST /api/auth/forgot-password`** (body: `email`): busca el `User`, si existe genera un token random (ej. `crypto.randomBytes(32).toString('hex')`), lo guarda con expiración corta (30–60 min), y manda el mail con un link tipo `https://<subdominio-de-la-app>/reset-password?token=...`. **Responder siempre 200 aunque el email no exista** (no revelar si un email está registrado — evita enumeración de usuarios).
+3. **`POST /api/auth/reset-password`** (body: `token`, `newPassword`): busca `User` por `resetToken`, valida que no esté expirado, hashea la nueva password (`bcrypt`), la guarda, y **limpia** `resetToken`/`resetTokenExpiresAt` (un token es de un solo uso).
+4. **Mailer** (`nodemailer` + este relay, ver secciones de arriba): un módulo chico (ej. `server/src/mailer.js`) con una función `sendPasswordResetEmail(to, resetUrl)` — mantiene el `From:`/host/puerto en un solo lugar del código de la app.
+5. **Frontend**: pantalla "Olvidé mi contraseña" (pide email, llama a `forgot-password`) + pantalla "Restablecer contraseña" (lee `token` de la URL, pide password nueva, llama a `reset-password`).
+6. **`docker-compose.yml`** de cada empresa/instancia: agregar `extra_hosts: ["host.docker.internal:host-gateway"]` al servicio `server` (ver sección de arriba) — sin esto el mailer no llega al relay.
+
+No hace falta que las tres apps usen exactamente el mismo nombre de endpoint/campo — la parte que **sí** tiene que ser idéntica entre apps es cómo se conectan al relay (dominio remitente, host, puerto), documentada arriba.
 
 ## Deploy en el VPS
 
