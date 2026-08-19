@@ -112,7 +112,7 @@ Se agregó el repo `JP-Rev/Facturacion-Web` a una sesión de Claude y se impleme
 - [x] ~~Agregar campo `slug` único a `Emitter`~~ — no aplica, ver 2.4.
 - [x] ~~Escribir y probar el script de partición de datos~~ — no aplica todavía, no hay datos mezclados que separar (ver 2.4).
 - [x] Adaptar Dockerfile/compose del repo `Facturacion-Web` al modelo por cliente — hecho: `clientes/_template/` (parametrizado) + `clientes/VanesaRodriguez/` (mismos nombres/puertos que el compose viejo, para cutover de bajo riesgo). `docker-compose.yml` de raíz eliminado.
-- [ ] Nuevo esquema de Nginx: `location /<slug>/` por empresa en `nginx/app-frodosoft.conf`, como Kinetic — **no aplica todavía a Vanesa** (sigue sirviendo la raíz de `app.frodosoft.com.ar`, no necesita prefijo al ser la única empresa); se activa recién con la segunda empresa.
+- [x] Nuevo esquema de Nginx: `location /<slug>/` por empresa en `nginx/app-frodosoft.conf`, como Kinetic — activado el 19/08 con el alta de GreenBox (segunda empresa real), ver sección 2.8 más abajo. Vanesa pasa de servirse en la raíz a `/VanesaRodriguez/`.
 - [x] Migrar storage de clientes — ya hecho el 17/08 (ver sección 3), antes de este split de código.
 - [ ] Ejecutar el cutover real en el VPS (server viejo → `clientes/VanesaRodriguez/`) — ver runbook nuevo en sección 2.6. **No ejecutado todavía.**
 - [ ] Dar de baja la base compartida (volumen `facturacion-web_sqlite_data`) solo después de validar el cutover y tener backup — sigue de respaldo, no tocar.
@@ -202,6 +202,16 @@ location /NuevaEmpresa/ {
 nginx -t && systemctl reload nginx
 ```
 
+### 2.8 Activación del split por path en `app.frodosoft.com.ar` (19/08, alta de GreenBox)
+
+Con GreenBox (CUIT 20305716619) como segunda empresa real, se activó el esquema `location /<slug>/` que hasta ahora quedaba pendiente (Vanesa era la única empresa y se servía en la raíz). Cambios:
+
+- **`nginx/app-frodosoft.conf` reescrito**: ya no tiene `location /` sirviendo Vanesa en la raíz. Ahora `location /VanesaRodriguez/ -> 127.0.0.1:3007` y `location /GreenBox/ -> 127.0.0.1:3020`, mismo patrón trailing-slash que `kinetic-frodosoft.conf`. Se agregaron redirects 301 de `/VanesaRodriguez` y `/GreenBox` (sin barra final) a la versión con barra, porque las rutas relativas del frontend (ver punto siguiente) dependen de que el navegador resuelva contra el directorio correcto.
+- **Bug real encontrado y corregido en el repo `Facturacion-Web` (commit del 19/08) antes de poder activar este split**: el frontend (`client/src/App.jsx`) armaba todas las llamadas a la API como `${API_BASE}/api/...` — con barra inicial, es decir **absolutas contra la raíz del dominio**, sin importar bajo qué path estuviera cargada la SPA. Con el split por `/<slug>/` esto rompía todo: una pestaña abierta en `https://app.frodosoft.com.ar/VanesaRodriguez/` seguía pegándole a `https://app.frodosoft.com.ar/api/...` (ignorando el prefijo), y como ya no hay ningún `location /api/` a nivel raíz (se sacó el 17/08, todo el tráfico de API va por el `client` de cada empresa), esas llamadas tiraban 404. Fix: se sacó la barra inicial (`${API_BASE}api/...`), volviendo la ruta relativa al documento actual — el navegador la resuelve contra `/VanesaRodriguez/` o `/GreenBox/` según corresponda. **Este fix es un prerequisito duro para desplegar el nuevo `app-frodosoft.conf`** — si se activa el Nginx nuevo sin haber desplegado antes el código con el fix, la app queda inutilizable (carga la pantalla de login pero ninguna request a la API funciona) hasta que se haga `docker compose up -d --build` en cada empresa.
+- **Verificado en este entorno** (sin acceso al VPS): harness local con Express simulando el trailing-slash stripping de Nginx + Playwright cargando la SPA real desde `/VanesaRodriguez/` — confirmado que las llamadas a la API salen como `/VanesaRodriguez/api/...` y nunca como `/api/...` a secas.
+- **Orden de deploy recomendado** (evitar la ventana de rotura): primero `git pull && docker compose up -d --build` en **cada** empresa (Vanesa y GreenBox) para que el código con el fix esté corriendo, y recién después reemplazar `app-frodosoft.conf` en Nginx y hacer `nginx -t && systemctl reload nginx`. Si se hace al revés (Nginx primero), hay una ventana donde `app.frodosoft.com.ar/VanesaRodriguez/` carga pero ninguna acción funciona, hasta terminar el redeploy del código.
+- El sitio catch-all (`facturacion-web-catchall.conf`, acceso legacy por IP/sin Host header) **no se tocó** — sigue sirviendo a Vanesa en la raíz vía `127.0.0.1:3007`, sin split. Es un acceso secundario (no la vía principal, que es el subdominio), se puede migrar después si hace falta.
+
 ## 3. Reordenamiento de `/srv/storage`
 
 Estado actual: `/srv/storage/clientes/` (Facturacion-Web, un solo directorio con subcarpetas por CUIT/cliente) y `/srv/storage/kinetic/<slug>/` (ya con el naming correcto).
@@ -257,7 +267,7 @@ Checklist actualizado:
 - [x] Subdominio `vetadmin.frodosoft.com.ar` — activo y probado. Requirió cambiar el modo SSL/TLS de Cloudflare de "Full" a "Flexible" (con "Full" tira 522, porque el VPS no tiene nada escuchando HTTPS en :443).
 - [x] `vetadmin_client`/`vetadmin_server` ya no están en `0.0.0.0` — `server` sin puerto publicado, `client` en `127.0.0.1:3008`.
 - [x] UFW revisado — está **activo** (no inactivo como se creía), con `22/80/443/8443/8081/8979` permitidos; no bloqueaba nada de esto.
-- [x] Subdominio `app.frodosoft.com.ar` (Facturacion-Web) — activo y probado (17/08).
+- [x] Subdominio `app.frodosoft.com.ar` (Facturacion-Web) — activo y probado (17/08). Pasó de servir a Vanesa en la raíz a split por path (`/VanesaRodriguez/`, `/GreenBox/`) el 19/08 con el alta de GreenBox — ver sección 2.8. **Pendiente de confirmar en el VPS real** (esta sesión no tiene acceso): que ambos paths respondan y que las llamadas a la API salgan relativas al prefijo correcto, no a la raíz.
 - [x] SQLite de Facturacion-Web pasada de volumen Docker nombrado a bind mount (`/srv/storage/frodosoft/27345468272_Vanesa_Rodriguez/database/facturacion.db`) — paso previo al split, ver sección 2.
 - [x] Storage `clientes` → `frodosoft` renombrado (17/08) — ver sección 3, aunque falta terminar de aplicar el resto de esa sección (Vet-Admin todavía no tiene su carpeta de storage).
 - [x] CloudBeaver de Facturacion-Web re-apuntado al bind mount nuevo (dejó de mirar el volumen viejo congelado).
