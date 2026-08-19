@@ -12,7 +12,7 @@ Objetivo final: `https://app.frodosoft.com.ar/<slug>` sirviendo Facturacion-Web 
 
 1. **DNS en Cloudflare.** Igual que se hizo para `kinetic.frodosoft.com.ar`/`vetadmin.frodosoft.com.ar`: agregar un registro `CNAME` — `app.frodosoft.com.ar` → `frodosoft.com.ar`, **proxied** (nube naranja). Cloudflare termina el HTTPS (modo Flexible) — no hace falta certbot en el VPS para este subdominio.
 
-2. **Nginx.** Ya está listo en este repo: [`nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf), con `server_name app.frodosoft.com.ar;` en `:80` sirviendo `/`, `/api/` y `/index.html` (no-cache) — las mismas rutas que ya usa Facturacion-Web, ahora bajo su propio subdominio. Cuando haya más de una empresa, estos `location` pasan a `location /<slug>/` como Kinetic. Deploy: `cp`/`ln -s`/`nginx -t`/`reload` (comandos en el header del archivo). Este bloque convive con el `server_name _;` catch-all existente sin pisarlo.
+2. **Nginx.** [`nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf), `server_name app.frodosoft.com.ar;` en `:80`. **Actualizado el 19/08**: ya no sirve `/` en la raíz — pasó a `location /<slug>/` por empresa (`/VanesaRodriguez/`, `/GreenBox/`), activado con el alta de GreenBox como segunda empresa real. Detalle completo, incluido un bug de rutas de API absolutas que hubo que corregir en el frontend antes de poder activar esto, en `../plan-multiempresa-y-backups.md` sección 2.8. Deploy: `cp`/`ln -s`/`nginx -t`/`reload` (comandos en el header del archivo). Este bloque convive con el `server_name _;` catch-all existente sin pisarlo.
 
 3. **Confirmar.** `curl -I -H "Host: app.frodosoft.com.ar" http://127.0.0.1` debe dar `200` desde el VPS, y `https://app.frodosoft.com.ar` desde afuera una vez propagado el DNS.
 
@@ -30,7 +30,7 @@ Portainer/File Browser/CloudBeaver ya NO están pendientes de esto — quedaron 
 ### Estado real (post-17/08)
 
 - Implementado en el repo `Facturacion-Web` (rama `claude/facturacion-web-repo-connection-xzikh7`): `clientes/_template/` + `clientes/VanesaRodriguez/`. Ver detalle en `../plan-multiempresa-y-backups.md` sección 2.4-2.7.
-- Pendiente: ejecutar el cutover real de Vanesa en el VPS (runbook en `../plan-multiempresa-y-backups.md` sección 2.6) y, cuando exista una segunda empresa, agregar su `location /<slug>/` en `app-frodosoft.conf` (runbook en sección 2.7 del mismo documento).
+- **19/08**: alta de GreenBox (segunda empresa real, CUIT 20305716619) y activación del split `location /<slug>/` en `app-frodosoft.conf` — ver `../plan-multiempresa-y-backups.md` sección 2.8. Pendiente ejecutar en el VPS real (esta sesión no tiene acceso): redeploy de código en cada empresa **antes** de reemplazar el Nginx (orden importa, ver esa sección), más el runbook de alta de GreenBox en sí (storage, `.env`, certificado ARCA) en la sección 2.7.
 - La "página de login/selector que redirija a `/<slug>`" ya no aplica tal cual — cada deploy solo sirve a su propia empresa, no hay selector cruzado dentro de una misma sesión.
 
 ## 3. Backups automáticos (cron)
@@ -54,9 +54,9 @@ CloudBeaver (ver [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-
 
 | Pendiente | Estado |
 |---|---|
-| DNS `app.frodosoft.com.ar` en Cloudflare | No iniciado |
-| Server block de Nginx para el subdominio | No iniciado — ver sección 1 |
+| DNS `app.frodosoft.com.ar` en Cloudflare | Activo (desde el 17/08) |
+| Server block de Nginx para el subdominio | Activo; split por `/<slug>/` agregado el 19/08 (GreenBox) — pendiente confirmar en el VPS real, ver sección 1 |
 | Slug + aislamiento backend multiempresa | Superado por el modelo Kinetic (aislamiento físico, no hace falta código de guard) — ver sección 2 |
-| Split de DB (una por empresa) | Código implementado en `Facturacion-Web`; falta ejecutar el cutover real en el VPS — ver `../plan-multiempresa-y-backups.md` sección 2.6 |
+| Split de DB (una por empresa) | Código implementado en `Facturacion-Web`; cutover de Vanesa y alta de GreenBox pendientes de ejecutar en el VPS real — ver `../plan-multiempresa-y-backups.md` secciones 2.6-2.8 |
 | Cron de backups (DB + servidor) | No iniciado — se define más adelante |
 | HTTPS para Portainer/File Browser/CloudBeaver | Puertos dedicados + Basic Auth ya activos; falta HTTPS (ver `../vps/servidor-base.md` sección 5) |
