@@ -16,34 +16,49 @@ Compose versionado acá: [`mail/docker-compose.yml`](mail/docker-compose.yml).
 
 ## Cómo conectarse desde una app — el detalle que importa
 
-El relay publica el puerto en `127.0.0.1:2525` del **host** del VPS. Tus apps corren **dentro de contenedores Docker**, y `127.0.0.1`/`localhost` adentro de un contenedor es el propio contenedor, **no** el host — conectarse a `localhost:2525` desde el código de la app **no va a funcionar** (connection refused).
+> ⚠️ **Corregido el 19/08.** Este documento decía antes que había que usar `extra_hosts: ["host.docker.internal:host-gateway"]` y conectarse a `host.docker.internal:2525`. **Eso no funciona**, y se comprobó en producción con Facturacion-Web (`Connection timeout` en los logs). Motivo: el puerto `2525` está publicado **solo en `127.0.0.1` del host**, mientras que `host.docker.internal` resuelve a la IP del bridge de Docker (ej. `172.17.0.1`), donde ese puerto **no escucha** — y encima UFW bloquea el tráfico entrante por el bridge. El mecanismo correcto es una **red Docker compartida**, descrito abajo.
 
-Hace falta el mecanismo estándar de Docker para que un contenedor le hable al host:
+Las apps le hablan al relay **contenedor a contenedor**, por una red Docker compartida llamada `mail_net`. Así el tráfico nunca pasa por el host ni por el firewall.
 
-1. En el `docker-compose.yml` del servicio que manda el mail (el `server` de tu app), agregar:
+1. Crear la red una sola vez en el VPS (si todavía no existe):
+
+   ```bash
+   docker network create mail_net
+   ```
+
+2. En el `docker-compose.yml` del servicio que manda el mail (el `server` de tu app), sumarlo a esa red:
 
    ```yaml
    services:
      server:
        # ...lo que ya tiene...
-       extra_hosts:
-         - "host.docker.internal:host-gateway"
+       networks:
+         - net          # la red interna propia de la app (no se toca)
+         - mail_net     # + la compartida con el relay
+
+   networks:
+     net:
+       driver: bridge
+     mail_net:
+       external: true   # la crea el operador, no este compose
    ```
 
-2. En el código, usar `host.docker.internal` como host SMTP, **no** `localhost` ni `127.0.0.1`:
+3. En el código, el host SMTP es **`mail`** (el `container_name` del relay) y el puerto es **`25`** (el puerto interno del contenedor, **no** el `2525` publicado en el host):
 
    ```js
    // ejemplo con nodemailer
    const transporter = nodemailer.createTransport({
-     host: 'host.docker.internal',
-     port: 2525,
+     host: 'mail',
+     port: 25,
      secure: false,        // el relay no pide TLS de tu app -- ya sale cifrado hacia Mailgun por su cuenta
-     auth: undefined,      // el relay no pide autenticacion de la app -- esta restringido a 127.0.0.1 del host
+     auth: undefined,      // el relay no pide autenticacion -- solo es alcanzable desde mail_net
      // from siempre @mail.frodosoft.com.ar, ver seccion de arriba
    })
    ```
 
-No hace falta usuario/contraseña desde la app: el relay confía en cualquiera que le llegue por loopback del host (por eso está publicado únicamente en `127.0.0.1`, nunca en `0.0.0.0` — nadie de Internet puede llegar a él).
+No hace falta usuario/contraseña desde la app: el relay solo es alcanzable desde `mail_net` (y desde el loopback del host, para pruebas manuales), nunca desde Internet.
+
+**El `127.0.0.1:2525` publicado sigue existiendo**, pero es únicamente para probar a mano desde el propio VPS (ver la sección de `swaks` más abajo). Ninguna app lo usa.
 
 ## Ventajas de este esquema (por qué está armado así)
 
@@ -68,7 +83,7 @@ Esto es una guía de forma, no una instrucción rígida — cada sesión de app 
 3. **`POST /api/auth/reset-password`** (body: `token`, `newPassword`): busca `User` por `resetToken`, valida que no esté expirado, hashea la nueva password (`bcrypt`), la guarda, y **limpia** `resetToken`/`resetTokenExpiresAt` (un token es de un solo uso).
 4. **Mailer** (`nodemailer` + este relay, ver secciones de arriba): un módulo chico (ej. `server/src/mailer.js`) con una función `sendPasswordResetEmail(to, resetUrl)` — mantiene el `From:`/host/puerto en un solo lugar del código de la app.
 5. **Frontend**: pantalla "Olvidé mi contraseña" (pide email, llama a `forgot-password`) + pantalla "Restablecer contraseña" (lee `token` de la URL, pide password nueva, llama a `reset-password`).
-6. **`docker-compose.yml`** de cada empresa/instancia: agregar `extra_hosts: ["host.docker.internal:host-gateway"]` al servicio `server` (ver sección de arriba) — sin esto el mailer no llega al relay.
+6. **`docker-compose.yml`** de cada empresa/instancia: sumar el servicio `server` a la red `mail_net` (ver sección "Cómo conectarse desde una app" más arriba) — sin esto el mailer no llega al relay. **No** usar `extra_hosts`/`host.docker.internal`: no funciona, ver la advertencia de esa sección.
 
 No hace falta que las tres apps usen exactamente el mismo nombre de endpoint/campo — la parte que **sí** tiene que ser idéntica entre apps es cómo se conectan al relay (dominio remitente, host, puerto), documentada arriba.
 
@@ -76,6 +91,7 @@ No hace falta que las tres apps usen exactamente el mismo nombre de endpoint/cam
 
 ```bash
 cd /srv/infra-notes && git pull origin main
+docker network create mail_net       # una sola vez; si ya existe, avisa y no pasa nada
 mkdir -p /srv/docker/mail/secrets
 cp vps/mail/docker-compose.yml /srv/docker/mail/docker-compose.yml
 cp vps/mail/.gitignore /srv/docker/mail/.gitignore
@@ -87,6 +103,13 @@ chmod 600 /srv/docker/mail/secrets/mailgun_smtp_password.txt
 cd /srv/docker/mail
 docker compose up -d
 docker compose logs mail
+```
+
+Confirmar que el relay quedó en la red compartida:
+
+```bash
+docker network inspect mail_net --format '{{range .Containers}}{{.Name}} {{end}}'
+# tiene que listar al menos "mail" (y los "server" de cada app, una vez redesplegadas)
 ```
 
 ### Probar el envío (desde el propio VPS, antes de integrar ninguna app)
