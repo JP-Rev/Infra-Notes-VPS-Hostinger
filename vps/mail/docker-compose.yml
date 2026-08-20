@@ -3,6 +3,7 @@
 # (OJO: no es tan simple como "localhost:2525").
 #
 # Deploy en el VPS:
+#   docker network create mail_net          # una sola vez, si no existe
 #   mkdir -p /srv/docker/mail/secrets
 #   cd /srv/docker/mail
 #   # (clonar/copiar este archivo y crear secrets/mailgun_smtp_password.txt -- ver mail.md)
@@ -19,6 +20,9 @@ services:
     container_name: mail
     restart: unless-stopped
     ports:
+      # Solo para probar desde el HOST (ej. swaks, ver mail.md). Las apps en
+      # contenedores NO usan este puerto -- le hablan al contenedor por la
+      # red mail_net (host "mail", puerto 25). Ver el comentario del final.
       - "127.0.0.1:2525:25"
     environment:
       ALLOWED_SENDER_DOMAINS: "mail.frodosoft.com.ar"
@@ -28,7 +32,26 @@ services:
       POSTFIX_smtp_tls_security_level: "encrypt"
     secrets:
       - mailgun_smtp_password
+    networks:
+      - mail_net
 
 secrets:
   mailgun_smtp_password:
     file: ./secrets/mailgun_smtp_password.txt
+
+# Red compartida entre este relay y el servicio "server" de cada app que
+# necesite mandar mail. Es "external" a proposito: la crea el operador una
+# sola vez (docker network create mail_net) y la referencian todos los
+# compose por separado -- ningun stack es "dueño" de la red, asi que
+# levantar o bajar una app no afecta a las demas.
+#
+# Por que una red compartida y no "host.docker.internal": el puerto 2525
+# esta publicado SOLO en 127.0.0.1 del host, y 127.0.0.1 no es alcanzable
+# desde un contenedor (host.docker.internal resuelve a la IP del bridge,
+# ej. 172.17.0.1, donde ese puerto NO escucha) -- y ademas UFW bloquea el
+# trafico entrante del bridge. Resultado: "Connection timeout" (paso de
+# verdad el 19/08 con Facturacion-Web). Con esta red el trafico va
+# contenedor->contenedor, sin tocar el host ni el firewall.
+networks:
+  mail_net:
+    external: true
