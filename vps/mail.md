@@ -52,9 +52,14 @@ Las apps le hablan al relay **contenedor a contenedor**, por una red Docker comp
      port: 25,
      secure: false,        // el relay no pide TLS de tu app -- ya sale cifrado hacia Mailgun por su cuenta
      auth: undefined,      // el relay no pide autenticacion -- solo es alcanzable desde mail_net
+     tls: { rejectUnauthorized: false },   // OBLIGATORIO, ver abajo
      // from siempre @mail.frodosoft.com.ar, ver seccion de arriba
    })
    ```
+
+   ⚠️ **`tls: { rejectUnauthorized: false }` no es opcional.** El relay anuncia STARTTLS con un **certificado autofirmado**, así que nodemailer cifra el salto pero después falla al validarlo (`self-signed certificate`) y corta la conexión — el mail nunca sale. Le pasó a Facturacion-Web el 19/08 y costó un par de rondas de diagnóstico, porque el error aparece recién al enviar, no al configurar.
+
+   Es seguro **únicamente porque este salto es contenedor-a-contenedor dentro de la red privada `mail_net`** y nunca sale del host: no hay dónde interceptarlo. El tramo que sí viaja por Internet (del relay a Mailgun) lo cifra y **valida** Postfix aparte, con `smtp_tls_security_level=encrypt`. Esta excepción aplica solo al relay del sistema: si una app manda mail por un SMTP propio (ej. la cuenta de Gmail de un cliente), ahí la validación se mantiene estricta.
 
 No hace falta usuario/contraseña desde la app: el relay solo es alcanzable desde `mail_net` (y desde el loopback del host, para pruebas manuales), nunca desde Internet.
 
@@ -72,7 +77,9 @@ No hace falta usuario/contraseña desde la app: el relay solo es alcanzable desd
 - [x] Contenedor `mail` desplegado en el VPS y **probado con envío real** (confirmado por el usuario el 19/08).
 - [ ] Facturacion-Web: implementar recuperación de contraseña (endpoint de solicitud + reset, campo de token en `User`, pantalla de frontend, mailer apuntando a este relay). Se hace en la sesión de Claude Code de ese repo — este documento es la referencia de "cómo mandar el mail", no reemplaza el trabajo de código ahí.
 - [ ] Vet-Admin: mismo trabajo que Facturacion-Web (ya tiene auth real con `User.passwordHash`/JWT, le falta lo mismo: reset endpoints + frontend + mailer).
-- [ ] Kinetic: **no aplica todavía** — hoy usa una sola contraseña compartida por consultorio (`APP_PASSWORD`, sin tabla de usuarios ni email de nadie guardado). Recuperación por mail no tiene sentido hasta decidir si se migra a usuarios reales (cambio de arquitectura más grande, se evalúa en la sesión de Kinetic). Mientras tanto, la "recuperación" sigue siendo manual: cambiar `APP_PASSWORD` en el `.env` del cliente y redesplegar.
+- [x] Kinetic: **hecho el 23/08**. Se migró de la contraseña única por consultorio (`APP_PASSWORD`) a usuarios reales (tabla `User` con bcrypt + JWT en cookie httpOnly), y se implementó la recuperación por mail contra este relay. Detalle en [`../proyectos/kinetic.md`](../proyectos/kinetic.md) sección 8b. Dos cosas a tener en cuenta al replicar:
+  - El `server` de **cada cliente** tiene que estar en la red `mail_net` (Kinetic tiene un `docker-compose.yml` por consultorio, no uno solo).
+  - Al desplegar no existe ningún usuario todavía: hay que crear el primero a mano con `docker compose exec server node server/scripts/createUser.js ...`, si no nadie puede entrar ni pedir recuperación.
 
 ## Checklist sugerida para implementar "recuperación de contraseña" en cada app
 
