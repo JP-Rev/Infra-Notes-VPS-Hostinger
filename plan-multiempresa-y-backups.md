@@ -296,26 +296,30 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 - [ ] Confirmar explícitamente que `179.198.127.11:3008`/`:4010` ya no responden desde afuera (se infiere del cambio de binding, pero no se hizo la prueba directa desde un navegador externo).
 - [ ] Llevar Vet-Admin al modelo multiempresa de Kinetic (DB y stack por cliente) — trabajo de código, no de infra. **Importante:** cuando se arme `clientes/_template/` para Vet-Admin, agregar `name:` explícito desde el primer cliente (ver incidente en sección 0b — un nombre de carpeta de cliente repetido entre apps puede hacer que Compose recree/borre contenedores de otra app).
 
-## 6. Backups — plan a definir
+## 6. Backups
 
-Objetivo: backup de las bases de datos (una por empresa/cliente, en los tres proyectos) y de los documentos en `/srv/storage`, con copia fuera del VPS.
+**Resuelto para las bases de datos (28/08) — ver [`vps/backups.md`](vps/backups.md), que es el documento canónico.** Esta sección queda solo como resumen y como registro de las decisiones tomadas.
 
 ### 6.1 Qué hay que respaldar
 
 | Proyecto | Bases | Documentos |
 |---|---|---|
-| Facturacion-Web | Una SQLite por empresa (post-split) en `/srv/storage/frodosoft/<slug>/` (ubicación a definir tras el split) | Certificados y comprobantes en `/srv/storage/frodosoft/<slug>/` |
-| Kinetic | `/srv/storage/kinetic/<slug>/database/kinetic.db` | `/srv/storage/kinetic/<slug>/uploads/` |
-| Vet-Admin | A definir | A definir |
+| Facturacion-Web | `/srv/storage/frodosoft/<CUIT>_<Nombre>/database/facturacion.db`, una por empresa | Certificados ARCA y comprobantes en `/srv/storage/frodosoft/<empresa>/` |
+| Kinetic | `/srv/storage/kinetic/<slug>/database/kinetic.db`, una por cliente | `/srv/storage/kinetic/<slug>/uploads/` |
+| Vet-Admin | Volumen Docker `vet-admin_sqlite_data` (no bind mount — es la excepción) | `/srv/storage/vetadmin/` |
 
-### 6.2 Esqueleto de solución (a refinar)
+### 6.2 Decisiones tomadas
 
-- Script único en `/srv/scripts/backup.sh` que recorra `/srv/storage/*/*/`, haga `sqlite3 <db> ".backup"` + `PRAGMA integrity_check` de cada base, y empaquete cada `<slug>` (DB + documentos) en un `.tar.zst`.
-- Cron diario (horario a definir) que corra ese script.
-- Copia **fuera del VPS** — destino todavía sin definir (opciones a evaluar: otro VPS/servidor, storage S3-compatible, etc.).
-- Rotación/retención de backups — sin definir todavía (cuántos días/copias mantener).
+- **Descubrimiento automático de bases**, no lista fija: el script busca `*.db` bajo `/srv/storage/*/*/database/`. Como se dan de alta clientes seguido (GreenBox el 19/08), una lista hardcodeada se desactualizaría en silencio y dejaría empresas sin backup.
+- **`sqlite3 ".backup"`, nunca `cp`**: con WAL activo, copiar el `.db` suelto puede producir un archivo inconsistente que solo se descubre el día que hace falta restaurar.
+- **`PRAGMA integrity_check` sobre la copia**, no sobre el original.
+- **Retención: 7 diarios + 4 semanales.**
+- **La rotación se omite si hubo alguna falla** — para que un problema no vaya borrando los backups buenos mientras genera malos.
+- **Destino externo: OneDrive vía `rclone`, con el backend `crypt`** (cifrado de contenido y nombres en el VPS antes de subir). Se eligió OneDrive sobre MEGA porque el backend de MEGA en rclone es community-maintained y más frágil para uso automatizado. El cifrado es obligatorio: los backups contienen historia clínica de pacientes y datos fiscales/certificados de ARCA.
 
-Esta sección se deja abierta: se completa cuando se resuelvan las preguntas pendientes (destino externo, retención) y cuando el split de Facturacion-Web defina la ubicación final de sus bases.
+### 6.3 Pendiente
+
+Backup de **documentos/uploads** (perfil distinto: grandes, casi inmutables → conviene `rclone sync` aparte, no tarball diario). Los certificados ARCA entran acá y no son reemplazables trivialmente. Ver `vps/backups.md` sección 8.
 
 ## 7. Documentos relacionados
 

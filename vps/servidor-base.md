@@ -91,8 +91,8 @@ Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:1
 - Subdominio + HTTPS para Facturacion-Web (`app.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
 - HTTPS para las herramientas admin (`admin-tools`, hoy HTTP plano + Basic Auth) — ver sección 5.
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
-- Establecer backups externos verificables (no solo locales en `/srv/backups`), para evitar que una pérdida total del VPS destruya aplicación y copias de seguridad a la vez.
-- Cron de backups periódicos (base de datos + resto del servidor) — pendiente, ver [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
+- Backups de las bases de datos — esquema definido y script escrito, **falta desplegarlo en el VPS**: ver sección 10 y [`backups.md`](backups.md).
+- Backup de documentos/uploads (certificados ARCA, comprobantes, estudios de pacientes) — todavía sin resolver, ver [`backups.md`](backups.md) sección 8.
 - Desplegar el relay SMTP compartido (Mailgun) — ver sección 9.
 
 ## 8. Cómo desplegar las herramientas de este repo en el VPS
@@ -113,3 +113,9 @@ Para actualizar más adelante: `cd /srv/infra-notes && git pull`.
 Contenedor Postfix (`boky/postfix`) en `/srv/docker/mail` que cualquier app del VPS puede usar para mandar mail (recuperación de contraseña, notificaciones), sin que cada una guarde sus propias credenciales de Mailgun. Dominio verificado: `mail.frodosoft.com.ar`.
 
 Documento completo, con el detalle de cómo conectarse desde una app dentro de un contenedor Docker (no es simplemente `localhost:2525`) y el estado por app: [`mail.md`](mail.md). Compose: [`mail/docker-compose.yml`](mail/docker-compose.yml).
+
+## 10. Backups de las bases de datos
+
+Las tres apps guardan **una base SQLite por cliente/empresa**, así que el backup tiene que descubrirlas solas en vez de tener una lista fija (los clientes nuevos aparecen seguido). El script [`scripts/backup-databases.sh`](scripts/backup-databases.sh) hace un snapshot consistente de cada base con la API de backup online de SQLite (no un `cp`, que con WAL puede dar un archivo corrupto), verifica cada copia con `PRAGMA integrity_check`, rota 7 diarios + 4 semanales y sube todo cifrado fuera del VPS con `rclone`.
+
+Documento completo (instalación, configuración de rclone/OneDrive, cron, y el procedimiento de restore): [`backups.md`](backups.md). **Todavía no está desplegado en el VPS.**

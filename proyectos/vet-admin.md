@@ -121,5 +121,5 @@ nginx -t
 ## 9. Pendientes
 
 - Migrar al modelo multiempresa de Kinetic: una DB SQLite por cliente, un stack Docker por cliente, storage en `/srv/storage/vetadmin/<slug>/` (o el nombre final que se defina), rutas `vetadmin.frodosoft.com.ar/<slug>/` en Nginx. Trabajo de código, no de infra — ver `../plan-multiempresa-y-backups.md` sección 5.
-- Backups (DB + storage) — todavía sin definir, ver `../plan-multiempresa-y-backups.md` sección 6.
+- Backups (DB + storage) — esquema definido en [`../vps/backups.md`](../vps/backups.md), falta desplegarlo. **Vet-Admin es la excepción del esquema**: su SQLite está en un volumen Docker nombrado en vez de un bind mount bajo `/srv/storage/`, así que no entra en el descubrimiento automático y tiene que estar listada a mano en el script. Migrarla a bind mount (`/srv/storage/vetadmin/database/vetadmin.db`) la dejaría igual que Kinetic y Facturacion-Web.
 - Confirmar naming definitivo de la carpeta de storage (`vetadmin` vs `vet-admin`) para que quede consistente entre el nombre del proyecto (`vet-admin`) y el de su storage (`vetadmin`).
