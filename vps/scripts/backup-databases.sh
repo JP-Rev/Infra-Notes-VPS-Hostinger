@@ -139,8 +139,17 @@ fi
 # --- Copia fuera del VPS ---
 if [[ -n "$RCLONE_REMOTE" ]]; then
     if command -v rclone >/dev/null 2>&1; then
-        if rclone sync "$BACKUP_ROOT/daily"  "$RCLONE_REMOTE/daily"  --config "${RCLONE_CONFIG:-/root/.config/rclone/rclone.conf}" 2>>"$LOG_FILE" \
-        && rclone sync "$BACKUP_ROOT/weekly" "$RCLONE_REMOTE/weekly" --config "${RCLONE_CONFIG:-/root/.config/rclone/rclone.conf}" 2>>"$LOG_FILE"; then
+        # Se sube cada subcarpeta por separado y solo si existe: "weekly" recien
+        # aparece el primer domingo, y sincronizar un origen inexistente hace
+        # fallar a rclone, marcando como fallida una corrida que estuvo bien.
+        upload_ok=1
+        for sub in daily weekly; do
+            [[ -d "$BACKUP_ROOT/$sub" ]] || continue
+            rclone sync "$BACKUP_ROOT/$sub" "$RCLONE_REMOTE/$sub" \
+                --config "${RCLONE_CONFIG:-/root/.config/rclone/rclone.conf}" \
+                2>>"$LOG_FILE" || upload_ok=0
+        done
+        if [[ "$upload_ok" -eq 1 ]]; then
             log "Subido a $RCLONE_REMOTE"
         else
             fail "rclone: fallo la subida a $RCLONE_REMOTE"
