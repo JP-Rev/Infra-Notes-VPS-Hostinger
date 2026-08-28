@@ -91,7 +91,7 @@ Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:1
 - Subdominio + HTTPS para Facturacion-Web (`app.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
 - HTTPS para las herramientas admin (`admin-tools`, hoy HTTP plano + Basic Auth) — ver sección 5.
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
-- Backups (bases, archivos de `/srv/storage` y configuración del VPS) — esquema definido y scripts escritos, **falta desplegarlos en el VPS**: ver sección 10 y [`backups.md`](backups.md).
+- Prueba de restore real desde un backup (nunca se hizo) — ver [`backups.md`](backups.md) sección 12.
 - Activar los snapshots de Hostinger para poder restaurar la máquina entera — ver [`backups.md`](backups.md) sección 10.
 - Desplegar el relay SMTP compartido (Mailgun) — ver sección 9.
 
@@ -130,4 +130,8 @@ Las bases **se descubren solas** bajo `/srv/storage/*/*/database/`: los clientes
 
 **Para restaurar la máquina entera** no sirven estos scripts: se usan los snapshots de Hostinger, a nivel hipervisor.
 
-Documento completo (instalación, configuración de rclone/OneDrive, cron, procedimiento de restore): [`backups.md`](backups.md). **Todavía no está desplegado en el VPS.**
+✅ **Desplegado y andando desde el 28/08/2026**: los tres scripts en `/srv/scripts/`, cron diario, y copia cifrada en OneDrive (remote `backup-cifrado`, crypt sobre `onedrive-vps-backups`). Cifrado verificado — Microsoft solo ve nombres opacos.
+
+Documento completo (instalación, configuración de rclone/OneDrive, cron, procedimiento de restore, estado del despliegue): [`backups.md`](backups.md).
+
+⚠️ La contraseña y el salt del remote `crypt` **no están en el VPS ni en este repo** (están en el gestor de contraseñas del operador). Sin ellas, los backups de OneDrive son irrecuperables.

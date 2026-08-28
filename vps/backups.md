@@ -312,17 +312,32 @@ El punto de la última fila importa: si el problema es la cuenta de Hostinger (i
 - **Aviso ante fallas**: si el cron falla varios días seguidos, nadie se entera salvo que alguien mire el log. Ahora que el relay de mail (`mail.md`) está andando, se le podría agregar un mail de aviso cuando el script sale con error.
 - **Las claves privadas SSH** no se respaldan a propósito (`backup-config.sh` guarda solo `authorized_keys`). Si se pierde el VPS, se generan nuevas.
 
-## 12. Pendientes
+## 12. Estado del despliegue
 
-- [ ] Instalar `sqlite3`, `rclone` y los tres scripts en el VPS, correr cada uno la primera vez a mano.
-- [ ] Crear `/srv/storage/vetadmin/` y desplegar el cambio de `STORAGE_ROOT_HOST` en el repo de Vet-Admin (ver sección 13).
-- [ ] Configurar `rclone` con OneDrive + `crypt`, **guardar la contraseña del crypt fuera del VPS**.
-- [ ] Revisar espacio en disco (`df -h /`) antes de activar la copia local de storage.
-- [ ] Programar los tres crons.
-- [ ] Activar los snapshots de Hostinger (sección 10).
-- [ ] Hacer una prueba de restore real (idealmente sobre el cliente `Prueba` de Kinetic, que no tiene datos reales).
+**Desplegado y funcionando en el VPS el 28/08/2026.**
+
+- [x] `sqlite3`, `rclone` y los tres scripts instalados en `/srv/scripts/`.
+- [x] `/srv/storage/vetadmin/` creada (vacía todavía — no aparece en el backup hasta que tenga archivos, rclone no sincroniza directorios vacíos).
+- [x] Espacio verificado: `/srv/storage` 709 MB, disco al 12% (85 GB libres). La copia local no es problema de espacio.
+- [x] Primera corrida local de los tres scripts: OK. **613 archivos en origen = 613 en el backup.**
+- [x] `rclone` configurado: remote `onedrive-vps-backups` (OneDrive personal, 30 GiB, 27,3 libres) + remote `backup-cifrado` (crypt) encima.
+- [x] **Cifrado verificado de punta a punta**: el mismo archivo se ve como `kinetic/VanesaRodriguez/Consultorio.xlsx` (184.882 B) a través del crypt y como `a434h772uqh2l45oe4cpbpghj8/08vlg34l.../vt0rq3lm...` (184.962 B) mirando el OneDrive directo. Nombres de archivo y de carpeta opacos.
+- [x] Primera subida completa: bases y config instantáneas; storage 709 MB en ~5 min (10:42→10:47). Las siguientes son incrementales.
+- [x] Cron diario programado (bases 3:15, storage 3:45, config 4:30), con `PATH` explícito porque cron corre con un PATH mínimo.
+
+### Pendientes
+
+- [ ] **Prueba de restore real** — el pendiente más importante. Idealmente sobre el cliente `Prueba` de Kinetic, que no tiene datos reales.
+- [ ] Activar los snapshots de Hostinger (sección 10) para poder recuperar la máquina entera.
+- [ ] Confirmar a los pocos días que el cron corre solo: `tail /srv/backups/cron.log` y que el `daily/` más reciente sea de hoy.
 - [ ] Migrar la base de Vet-Admin de volumen Docker a bind mount bajo `/srv/storage/vetadmin/database/`, para que quede igual que las otras dos y entre en el descubrimiento automático. Hoy funciona porque está listada explícitamente, pero es una excepción innecesaria.
 - [ ] Aviso por mail cuando un backup falla (ver sección 11).
+
+### Bug corregido durante el despliegue
+
+`backup-databases.sh` sincronizaba `daily` y `weekly` encadenados con `&&`. Como `/srv/backups/weekly` recién se crea el primer domingo, `rclone` fallaba con ese origen inexistente y la corrida quedaba marcada como fallida **aunque la subida de `daily` hubiera funcionado** (los archivos estaban en OneDrive, pero el script salía con código 1 — o sea, un mail de error de cron todos los días con el backup andando bien). Ahora cada subcarpeta se sube por separado y solo si existe.
+
+Era el mismo tipo de bug que ya se había corregido en la rotación; no se detectó antes porque las pruebas nunca combinaron `RCLONE_REMOTE` configurado con `weekly/` ausente. Ese caso quedó agregado a las pruebas.
 
 ## 13. Convención: todo dato persistente va bajo `/srv/storage/`
 

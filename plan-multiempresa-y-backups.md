@@ -321,9 +321,11 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 - **Configuración del VPS en un tercer script** (`.env` con `JWT_SECRET`, secreto de Mailgun, Nginx, cron, UFW): chico pero irreemplazable, y no está en ningún repo.
 - **La máquina entera se cubre con snapshots de Hostinger**, no con un script desde adentro del propio VPS (imagen inconsistente, 96 GB, sin bootloader).
 
-### 6.3 Pendiente
+### 6.3 Estado
 
-Desplegar todo en el VPS y hacer una prueba de restore real. Ver `vps/backups.md` sección 12.
+✅ **Desplegado y andando en el VPS desde el 28/08.** Tres scripts en `/srv/scripts/`, cron diario, copia local en `/srv/backups` + copia cifrada en OneDrive. Cifrado verificado de punta a punta.
+
+Pendiente: la **prueba de restore real** (nunca se restauró nada desde un backup) y activar los snapshots de Hostinger. Ver `vps/backups.md` sección 12.
 
 ## 7. Documentos relacionados
 
