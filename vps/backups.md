@@ -1,10 +1,18 @@
-# Backups de las bases de datos del VPS
+# Backups del VPS
 
-Esquema de backup para las bases SQLite de las tres apps alojadas (Facturacion-Web, Kinetic, Vet-Admin), teniendo en cuenta que **cada cliente/empresa tiene su propia base separada** y que van apareciendo bases nuevas a medida que se dan de alta clientes.
+Esquema de backup del VPS, en tres piezas que se respaldan distinto porque tienen perfiles distintos:
 
-Script: [`scripts/backup-databases.sh`](scripts/backup-databases.sh).
+| Qué | Script | Cómo | Frecuencia |
+|---|---|---|---|
+| **Bases SQLite** (una por cliente/empresa) | [`scripts/backup-databases.sh`](scripts/backup-databases.sh) | Snapshot consistente + compresión, 7 diarios + 4 semanales | Diaria |
+| **Archivos de `/srv/storage`** (estudios, formularios, certificados ARCA, planillas) | [`scripts/backup-storage.sh`](scripts/backup-storage.sh) | `rclone sync` incremental con archivo de borrados | Diaria |
+| **Configuración del VPS** (`.env` con secretos, Nginx, cron, UFW) | [`scripts/backup-config.sh`](scripts/backup-config.sh) | Tarball, 14 copias | Diaria |
 
-## 1. Qué se respalda y desde dónde
+Las tres dejan **copia local en `/srv/backups`** y **copia cifrada fuera del VPS**.
+
+> **Para restaurar la máquina entera** (sistema operativo incluido) no sirve ninguno de estos scripts: se usan los **snapshots de Hostinger**, a nivel hipervisor. Ver sección 7.
+
+## 1. Bases de datos: qué se respalda y desde dónde
 
 | App | Ubicación de las bases | Cuántas |
 |---|---|---|
@@ -14,7 +22,7 @@ Script: [`scripts/backup-databases.sh`](scripts/backup-databases.sh).
 
 **Las bases se descubren solas**, no están listadas a mano en el script: busca cualquier `*.db` bajo `/srv/storage/*/*/database/`. Así, cuando se da de alta un cliente nuevo (que es algo que pasa seguido), entra al backup automáticamente sin que nadie se acuerde de editar nada. Verificado: al crear una empresa nueva de prueba, apareció en la corrida siguiente sin tocar el script.
 
-Vet-Admin es la excepción y está listada explícitamente (variable `NAMED_VOLUME_DBS`) porque su base todavía vive en un volumen Docker en vez de un bind mount — ver pendiente en la sección 7.
+Vet-Admin es la excepción y está listada explícitamente (variable `NAMED_VOLUME_DBS`) porque su base todavía vive en un volumen Docker en vez de un bind mount — ver pendiente en la sección 9.
 
 ## 2. Por qué no es un `cp` y por qué eso importa
 
@@ -60,35 +68,92 @@ Si alguna base falló, el script **omite la rotación** y sale con código disti
 
 El nombre de cada archivo es `<app>__<cliente>__<base>.db.gz`, así se ve de un vistazo a qué cliente pertenece cada copia.
 
-## 4. Instalación en el VPS
+## 4. Archivos de `/srv/storage`
+
+Script: [`scripts/backup-storage.sh`](scripts/backup-storage.sh).
+
+Acá viven los datos que no están en ninguna base: estudios y formularios ART de Kinetic (`uploads/drive-sync/`), certificados ARCA y comprobantes de Facturacion-Web, planillas sueltas.
+
+### Se sincroniza el árbol entero, no una lista de subcarpetas
+
+En `/srv/storage/kinetic/VanesaRodriguez/` hay un `Consultorio.xlsx` **en la raíz del slug**, fuera de `database/` y de `uploads/`. Un backup que enumerara subcarpetas conocidas lo dejaría afuera sin avisar. Por eso se sincroniza todo `/srv/storage` excluyendo únicamente las bases (que ya respalda el otro script con un snapshot consistente — copiar el `.db` en crudo mientras la app escribe es justo lo que hay que evitar).
+
+### Por qué `rclone sync` y no un tar diario
+
+Estos archivos son muchos, grandes y casi nunca cambian: solo se agregan. Volver a empaquetar todo cada noche gastaría disco y ancho de banda subiendo una y otra vez lo mismo. `rclone` transfiere solo lo que cambió.
+
+### El archivo de borrados (`--backup-dir`)
+
+🔴 `rclone sync` a secas hace un **espejo**: si un archivo se borra en el VPS — por error, por un bug, o por alguien malintencionado — el sync propaga ese borrado al destino y la única copia desaparece. Con `--backup-dir`, lo que se iba a borrar o pisar se mueve antes a `archivo/<fecha>/`. **Esa es la diferencia entre un espejo y un backup.**
+
+Se conservan 30 días de borrados (`KEEP_ARCHIVE_DAYS`). Verificado: al borrar una carpeta y pisar un archivo, ambos quedaron recuperables en `archivo/` con su contenido original.
+
+### Estructura resultante
+
+```
+/srv/backups/storage/          ← copia local
+├── actual/                    ← espejo del estado de hoy
+│   ├── kinetic/VanesaRodriguez/Consultorio.xlsx
+│   ├── kinetic/VanesaRodriguez/uploads/drive-sync/...
+│   └── frodosoft/<empresa>/{certificados,comprobantes}/...
+└── archivo/2026-08-28/        ← lo borrado o pisado ese dia
+```
+
+La copia externa tiene la misma estructura. **Las dos se sincronizan desde el origen, no una de la otra**: si el externo dependiera de la copia local, un disco con problemas en el VPS se propagaría al backup de afuera — que es exactamente contra lo que el backup de afuera tiene que proteger.
+
+## 5. Configuración del VPS
+
+Script: [`scripts/backup-config.sh`](scripts/backup-config.sh).
+
+Lo que no vive en ningún repo y habría que reconstruir a mano si se pierde el servidor:
+
+- **`.env` de cada cliente/empresa** — contienen `JWT_SECRET`. Es el hueco más grave: si se pierden, hay que regenerarlos e invalidar todas las sesiones activas.
+- **Secretos de Docker** — `/srv/docker/mail/secrets/mailgun_smtp_password.txt`.
+- **Nginx** — `sites-available/`, `nginx.conf`, qué sitios están habilitados, `.htpasswd_admin_tools`.
+- **`docker-compose.yml` de cada cliente** — están en los repos, pero acá queda el estado exacto que estaba corriendo, sin depender de que el repo no haya cambiado desde el último deploy.
+- **Estado del sistema** — crontab, `cron.d`, reglas de UFW, lista de contenedores/volúmenes/redes, paquetes instalados, `sshd_config`, `authorized_keys`.
+
+Sale un `config-<fecha>.tar.gz` en `/srv/backups/config/`, se conservan 14.
+
+🔴 **Ese tarball tiene secretos en claro.** Se crea con permisos `600` y **solo puede subirse al remote cifrado** (sección 6). Las claves privadas SSH no se respaldan a propósito.
+
+## 6. Instalación en el VPS
 
 ```bash
-apt-get update && apt-get install -y sqlite3
+apt-get update && apt-get install -y sqlite3 rclone
 
 cd /srv/infra-notes && git pull origin main
-cp vps/scripts/backup-databases.sh /srv/scripts/backup-databases.sh
-chmod +x /srv/scripts/backup-databases.sh
+cp vps/scripts/backup-*.sh /srv/scripts/
+chmod +x /srv/scripts/backup-*.sh
+
+# Crear la carpeta de storage de Vet-Admin (todavia no existe)
+mkdir -p /srv/storage/vetadmin
 
 # Primera corrida manual (solo local, sin subir a ningun lado todavia)
 /srv/scripts/backup-databases.sh
-ls -la /srv/backups/daily/*/
+/srv/scripts/backup-storage.sh
+/srv/scripts/backup-config.sh
+
+ls -la /srv/backups/daily/*/ /srv/backups/storage/actual/ /srv/backups/config/
 ```
 
-Debería listar una línea `OK` por cada base. Si alguna dice `ERROR`, resolver eso **antes** de programar el cron.
+`backup-databases.sh` debería listar una línea `OK` por cada base. Si alguna dice `ERROR`, resolver eso **antes** de programar el cron.
 
-## 5. Copia fuera del VPS (OneDrive, cifrada)
+⚠️ **Antes de activar la copia local de storage, mirar el espacio libre** (`df -h /`): duplica en disco todo lo que haya en `/srv/storage`. Si queda justo, se desactiva con `LOCAL_DEST=""` y queda solo la copia externa.
+
+## 7. Copia fuera del VPS (OneDrive, cifrada)
 
 Un backup que solo vive en el mismo VPS no protege contra el escenario que más importa: perder el VPS entero. Se usa `rclone`, que habla con OneDrive, MEGA, S3 y otros.
 
 > **OneDrive vs MEGA:** los dos funcionan, pero el backend de OneDrive en rclone es maduro y estable, mientras que el de MEGA es community-maintained y más frágil para uso automatizado (MEGA aplica límites de tasa y puede bloquear cuentas por acceso programático repetido). Recomendado: OneDrive. Si igual preferís MEGA, el script no cambia — solo el nombre del remote.
 
-### 5.1 Por qué cifrado y no directo
+### 7.1 Por qué cifrado y no directo
 
 🔴 Estos backups contienen **datos sensibles**: historia clínica de pacientes (Kinetic), fichas veterinarias (Vet-Admin), y datos fiscales + la contraseña de la clave privada de ARCA (Facturacion-Web). Subir eso en claro a un OneDrive personal significa que el contenido queda legible para el proveedor y para cualquiera que acceda a esa cuenta.
 
 `rclone` tiene un backend `crypt` que cifra **contenido y nombres de archivo** en el VPS antes de subir. El proveedor solo ve blobs sin nombre. El costo es una vuelta más de configuración, y vale la pena.
 
-### 5.2 Configuración
+### 7.2 Configuración
 
 ```bash
 apt-get install -y rclone
@@ -110,36 +175,46 @@ rclone config
 
 ```bash
 rclone lsd backup-cifrado:                                   # deberia responder sin error
-RCLONE_REMOTE="backup-cifrado:" /srv/scripts/backup-databases.sh
-rclone ls backup-cifrado:daily                               # deberia listar los .db.gz
+
+RCLONE_REMOTE="backup-cifrado:bases"   /srv/scripts/backup-databases.sh
+STORAGE_DEST="backup-cifrado:storage"  /srv/scripts/backup-storage.sh
+CONFIG_DEST="backup-cifrado:config"    /srv/scripts/backup-config.sh
+
+rclone ls backup-cifrado:bases/daily                         # deberia listar los .db.gz
+rclone ls backup-cifrado:storage/actual | head
 ```
 
-## 6. Cron
+## 8. Cron
 
-Una vez que la corrida manual con `RCLONE_REMOTE` funciona:
+Una vez que las tres corridas manuales funcionan:
 
 ```bash
 crontab -e
 ```
 
 ```cron
-# Backup diario de bases a las 03:15 (hora local del VPS, America/Argentina/Buenos_Aires)
-15 3 * * * RCLONE_REMOTE="backup-cifrado:" /srv/scripts/backup-databases.sh >> /srv/backups/cron.log 2>&1
+# --- Backups del VPS (hora local, America/Argentina/Buenos_Aires) ---
+# Escalonados para no competir por disco/red entre si.
+15 3 * * * RCLONE_REMOTE="backup-cifrado:bases"  /srv/scripts/backup-databases.sh >> /srv/backups/cron.log 2>&1
+45 3 * * * STORAGE_DEST="backup-cifrado:storage" /srv/scripts/backup-storage.sh   >> /srv/backups/cron.log 2>&1
+30 4 * * * CONFIG_DEST="backup-cifrado:config"   /srv/scripts/backup-config.sh    >> /srv/backups/cron.log 2>&1
 ```
 
-El script ya escribe su propio log en `/srv/backups/backup.log`; el `cron.log` es red de seguridad por si falla antes de poder loguear.
+Cada script escribe su propio log en `/srv/backups/` (`backup.log`, `backup-storage.log`, `backup-config.log`); el `cron.log` es red de seguridad por si alguno falla antes de poder loguear.
 
 ### Revisar que siga andando
 
 Un backup automático que se rompió y nadie miró es lo mismo que no tener backup. Cada tanto:
 
 ```bash
-tail -20 /srv/backups/backup.log            # ultima corrida: cuantas fallas?
-grep -c ERROR /srv/backups/backup.log       # deberia ser 0
+tail -20 /srv/backups/backup.log            # bases: ultima corrida, cuantas fallas?
+tail -20 /srv/backups/backup-storage.log    # archivos
+tail -20 /srv/backups/backup-config.log     # configuracion
+grep -c ERROR /srv/backups/backup*.log      # deberia ser 0 en todos
 ls -la /srv/backups/daily/                  # el mas reciente es de hoy?
 ```
 
-## 7. Restaurar una base
+## 9. Restaurar
 
 **El procedimiento de restore hay que probarlo al menos una vez** con una base de prueba, no el día que hace falta de verdad.
 
@@ -178,41 +253,109 @@ docker volume inspect -f '{{.Mountpoint}}' vet-admin_sqlite_data
 
 y restaurar `vetadmin.db` ahí dentro, con el stack parado.
 
+### Archivos de storage
+
+```bash
+# Un archivo borrado por error hoy: esta en el archivo del dia
+ls /srv/backups/storage/archivo/2026-08-28/kinetic/VanesaRodriguez/uploads/
+cp /srv/backups/storage/archivo/2026-08-28/kinetic/VanesaRodriguez/uploads/estudio.pdf \
+   /srv/storage/kinetic/VanesaRodriguez/uploads/
+
+# Restaurar toda la carpeta de un cliente al estado del ultimo sync
+rclone copy /srv/backups/storage/actual/kinetic/VanesaRodriguez \
+            /srv/storage/kinetic/VanesaRodriguez
+```
+
+### Configuración
+
+```bash
+mkdir -p /tmp/restore-config
+tar -xzf /srv/backups/config/config-2026-08-28.tar.gz -C /tmp/restore-config
+ls /tmp/restore-config/config/          # docker/ nginx/ sistema/
+```
+
+Los `.env` se copian de vuelta a `/srv/docker/<app>/clientes/<slug>/.env`, los sitios de Nginx a `/etc/nginx/sites-available/` (y recrear los symlinks de `sites-enabled/` según `sites-enabled.txt`), y `nginx -t && systemctl reload nginx`.
+
 ### Bajar un backup desde OneDrive
 
 ```bash
-rclone copy backup-cifrado:daily/2026-08-28 /tmp/restore/
+rclone copy backup-cifrado:bases/daily/2026-08-28 /tmp/restore/
+rclone copy backup-cifrado:config /tmp/restore-config/
 ls /tmp/restore/
 ```
 
-## 8. Qué NO cubre este esquema todavía
+## 10. La máquina entera: snapshots de Hostinger
 
-Este script respalda **las bases de datos**, que es lo más crítico y lo que cambia todos los días. Queda pendiente, aparte:
+Los tres scripts cubren **los datos y la configuración**, que es lo que no se puede reconstruir. No cubren el sistema operativo, y a propósito.
 
-- **Los documentos y archivos subidos**: `/srv/storage/kinetic/<slug>/uploads/`, `/srv/storage/frodosoft/<empresa>/{certificados,comprobantes}/`. Son de otro perfil (grandes, casi nunca cambian, solo se agregan), así que empaquetarlos todos los días sería un desperdicio — conviene un `rclone sync` aparte, con menos frecuencia, que solo sube lo nuevo. **Los certificados ARCA de cada empresa están acá y no son reemplazables trivialmente** (hay que volver a generarlos y autorizarlos en AFIP), así que esto no debería quedar pendiente mucho tiempo.
-- **Restaurar el VPS entero** (Nginx, compose, `.env` de cada cliente). Los `.env` contienen `JWT_SECRET` y no están en ningún repo — si se pierde el VPS, hoy habría que regenerarlos (invalidando las sesiones activas, que es molesto pero no fatal).
-- **Prueba de restore real**: nadie restauró todavía una base desde un backup de producción. Hasta que eso pase, el esquema está verificado en pruebas pero no en la realidad.
+**Sacar una imagen del disco desde adentro del propio VPS no sirve bien**: son ~96 GB, el filesystem cambia mientras se copia (la imagen queda inconsistente), y no incluye particionado ni bootloader. Para eso está el **snapshot de Hostinger**, que corre a nivel del hipervisor: captura la máquina entera de forma consistente y la restaura con un click.
 
-## 9. Pendientes
+Es una opción del panel de Hostinger, no un script. Conviene:
 
-- [ ] Instalar `sqlite3` y el script en el VPS, correr la primera vez a mano.
-- [ ] Configurar `rclone` con OneDrive + `crypt`, guardar la contraseña del crypt fuera del VPS.
-- [ ] Programar el cron diario.
+1. Activar los backups/snapshots automáticos que ofrezca el plan.
+2. Sacar un snapshot manual **antes** de cada cambio grande (migrar una base, actualizar Nginx, cambiar el modelo de deploy de una app).
+
+Los dos esquemas son complementarios y ninguno reemplaza al otro:
+
+| | Snapshot de Hostinger | Estos scripts |
+|---|---|---|
+| Restaura | La máquina entera | Un cliente, un archivo, una config |
+| Granularidad | Todo o nada | Por base / por archivo / por día |
+| Vive en | Infraestructura de Hostinger | Copia local **+** OneDrive cifrado |
+| Sirve si | Se rompe el VPS | Se borró un dato, o se perdió la cuenta de Hostinger |
+
+El punto de la última fila importa: si el problema es la cuenta de Hostinger (impago, suspensión, cierre), los snapshots se van con ella. La copia en OneDrive es la que sobrevive a eso.
+
+## 11. Qué NO cubre este esquema todavía
+
+- **Prueba de restore real**: nadie restauró todavía una base desde un backup de producción. Hasta que eso pase, el esquema está verificado en pruebas pero no en la realidad. Es el pendiente más importante de la lista.
+- **Aviso ante fallas**: si el cron falla varios días seguidos, nadie se entera salvo que alguien mire el log. Ahora que el relay de mail (`mail.md`) está andando, se le podría agregar un mail de aviso cuando el script sale con error.
+- **Las claves privadas SSH** no se respaldan a propósito (`backup-config.sh` guarda solo `authorized_keys`). Si se pierde el VPS, se generan nuevas.
+
+## 12. Pendientes
+
+- [ ] Instalar `sqlite3`, `rclone` y los tres scripts en el VPS, correr cada uno la primera vez a mano.
+- [ ] Crear `/srv/storage/vetadmin/` y desplegar el cambio de `STORAGE_ROOT_HOST` en el repo de Vet-Admin (ver sección 13).
+- [ ] Configurar `rclone` con OneDrive + `crypt`, **guardar la contraseña del crypt fuera del VPS**.
+- [ ] Revisar espacio en disco (`df -h /`) antes de activar la copia local de storage.
+- [ ] Programar los tres crons.
+- [ ] Activar los snapshots de Hostinger (sección 10).
 - [ ] Hacer una prueba de restore real (idealmente sobre el cliente `Prueba` de Kinetic, que no tiene datos reales).
-- [ ] Backup de documentos/uploads (`rclone sync` aparte) — ver sección 8.
-- [ ] Migrar la base de Vet-Admin de volumen Docker a bind mount bajo `/srv/storage/vetadmin/`, para que quede igual que las otras dos y entre en el descubrimiento automático. Hoy funciona porque está listada explícitamente, pero es una excepción innecesaria.
+- [ ] Migrar la base de Vet-Admin de volumen Docker a bind mount bajo `/srv/storage/vetadmin/database/`, para que quede igual que las otras dos y entre en el descubrimiento automático. Hoy funciona porque está listada explícitamente, pero es una excepción innecesaria.
+- [ ] Aviso por mail cuando un backup falla (ver sección 11).
 
-## 10. Estado de verificación
+## 13. Convención: todo dato persistente va bajo `/srv/storage/`
 
-El script se probó de punta a punta contra un árbol de prueba que imita la estructura real del VPS (no se corrió contra el VPS real desde la sesión que lo escribió). Casos verificados:
+🔴 **Regla para cualquier app del VPS, actual o futura: los archivos que persiste tienen que quedar bajo `/srv/storage/<app>/`.** El backup recorre ese árbol; lo que quede afuera no se respalda y nadie se entera hasta que hace falta.
 
+Esto no era hipotético: **Vet-Admin tenía como default `STORAGE_ROOT_HOST=../storage/vet-admin`**, una ruta *relativa* que en el VPS resolvía a `/srv/docker/storage/vet-admin` — fuera del árbol de backup. Se corrigió el 28/08 (default ahora `/srv/storage/vetadmin`) antes de que hubiera archivos reales ahí. La base de Vet-Admin sigue siendo la otra excepción pendiente (volumen Docker).
+
+## 14. Estado de verificación
+
+Los scripts se probaron de punta a punta contra un árbol que imita la estructura real del VPS, con `sqlite3` y `rclone` reales (no se corrieron contra el VPS real desde la sesión que los escribió). Casos verificados:
+
+**Bases** (`backup-databases.sh`):
 - Las 5 bases (2 de Kinetic, 2 de Facturacion-Web, 1 de Vet-Admin en volumen Docker) se respaldan correctamente.
-- **Un backup restaurado conserva todos los datos** e `integrity_check` da `ok`.
+- **Un backup restaurado conserva todos los datos** e `integrity_check` da `ok` — incluido un dato escrito con la base en **modo WAL**, que es el caso que motiva no usar `cp`.
 - Una base corrupta se detecta, se reporta como `ERROR`, y **bloquea la rotación** (no borra backups buenos).
 - Una base faltante se reporta sin cortar el backup de las demás.
 - La rotación deja exactamente 7 diarios, conservando los más recientes.
 - La promoción semanal copia el backup del día a `weekly/`.
 - Una empresa nueva aparece en el backup sin editar el script.
+
+**Archivos** (`backup-storage.sh`):
+- Captura `Consultorio.xlsx` en la raíz del slug, nombres de carpeta y archivo **con espacios** (`Backup ART Google Drive`), y las subcarpetas anidadas de `drive-sync/`.
+- Excluye las bases (0 archivos `.db` en el destino).
+- **Un borrado y una sobrescritura quedan recuperables** en `archivo/<fecha>/` con su contenido original.
+- La purga de archivos viejos respeta la retención y **no toca directorios que no tengan formato de fecha**.
+- Copia local y externa funcionan por separado y en conjunto.
+
+**Configuración** (`backup-config.sh`):
+- Captura los `.env` de cada cliente, el secreto de Mailgun, sitios de Nginx, `.htpasswd` y el estado del sistema.
+- El tarball queda con permisos `600`.
+- Rotación y subida al destino externo verificadas.
+
+Los tres pasan `shellcheck -S warning` sin advertencias.
 
 ## Ver también
 

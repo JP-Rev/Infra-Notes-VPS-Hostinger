@@ -298,7 +298,7 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 
 ## 6. Backups
 
-**Resuelto para las bases de datos (28/08) — ver [`vps/backups.md`](vps/backups.md), que es el documento canónico.** Esta sección queda solo como resumen y como registro de las decisiones tomadas.
+**Resuelto (28/08) — ver [`vps/backups.md`](vps/backups.md), que es el documento canónico.** Esta sección queda solo como resumen y como registro de las decisiones tomadas.
 
 ### 6.1 Qué hay que respaldar
 
@@ -317,9 +317,13 @@ Relevado el 17/08 vía `docker ps` y `cat docker-compose.yml`:
 - **La rotación se omite si hubo alguna falla** — para que un problema no vaya borrando los backups buenos mientras genera malos.
 - **Destino externo: OneDrive vía `rclone`, con el backend `crypt`** (cifrado de contenido y nombres en el VPS antes de subir). Se eligió OneDrive sobre MEGA porque el backend de MEGA en rclone es community-maintained y más frágil para uso automatizado. El cifrado es obligatorio: los backups contienen historia clínica de pacientes y datos fiscales/certificados de ARCA.
 
+- **Documentos/uploads con `rclone sync` aparte**, no tarball diario: perfil distinto (grandes, casi inmutables, solo se agregan). Con `--backup-dir` para que un borrado accidental no se propague al backup.
+- **Configuración del VPS en un tercer script** (`.env` con `JWT_SECRET`, secreto de Mailgun, Nginx, cron, UFW): chico pero irreemplazable, y no está en ningún repo.
+- **La máquina entera se cubre con snapshots de Hostinger**, no con un script desde adentro del propio VPS (imagen inconsistente, 96 GB, sin bootloader).
+
 ### 6.3 Pendiente
 
-Backup de **documentos/uploads** (perfil distinto: grandes, casi inmutables → conviene `rclone sync` aparte, no tarball diario). Los certificados ARCA entran acá y no son reemplazables trivialmente. Ver `vps/backups.md` sección 8.
+Desplegar todo en el VPS y hacer una prueba de restore real. Ver `vps/backups.md` sección 12.
 
 ## 7. Documentos relacionados
 
