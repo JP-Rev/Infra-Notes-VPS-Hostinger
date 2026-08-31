@@ -10,7 +10,7 @@ Esquema de backup del VPS, en tres piezas que se respaldan distinto porque tiene
 
 Las tres dejan **copia local en `/srv/backups`** y **copia cifrada fuera del VPS**.
 
-[`scripts/backup-all.sh`](scripts/backup-all.sh) las corre a las tres y manda **un mail con el resumen** — es lo que está en el cron (sección 8).
+[`scripts/backup-all.sh`](scripts/backup-all.sh) las corre a las tres y manda **un mail HTML con el resumen** — es lo que está en el cron (sección 8). [`scripts/backup-listar.sh`](scripts/backup-listar.sh) muestra qué hay en OneDrive con nombres legibles (sección 9).
 
 > **Para restaurar la máquina entera** (sistema operativo incluido) no sirve ninguno de estos scripts: se usan los **snapshots de Hostinger**, a nivel hipervisor. Ver sección 7.
 
@@ -222,7 +222,11 @@ Se usa `curl`, que soporta SMTP y ya viene instalado: no hace falta `swaks`, `ma
 [VPS Backup] FALLO - bases -- 2026-08-31
 ```
 
-El cuerpo trae el resultado de cada paso con su duración, las últimas líneas del log de cada uno (incluido el error concreto si falló), el espacio en disco y los últimos backups locales — para no tener que entrar al VPS a ver qué pasó.
+El cuerpo es HTML (con parte alternativa en texto plano para clientes que no lo muestren): banner verde/rojo según el resultado, tabla de los tres pasos con duración, **tabla de bases con app, cliente/empresa y tamaño** — los slugs se muestran legibles (`27345468272_Vanesa_Rodriguez` → "Vanesa Rodriguez" + CUIT aparte) — más espacio en disco y estado de las copias.
+
+**El log completo solo aparece cuando algo falla.** En una corrida OK no aporta y convierte el mail en algo que nadie lee.
+
+Una base que falla aparece igual en la tabla, marcada en rojo. Si solo se listaran las exitosas, faltaría una fila y se leerían cinco OK en verde sin notar la ausencia.
 
 ### Opciones
 
@@ -326,6 +330,29 @@ rclone copy backup-cifrado:config /tmp/restore-config/
 ls /tmp/restore/
 ```
 
+### Ver qué hay en OneDrive (los nombres se ven cifrados)
+
+En la web de OneDrive los archivos aparecen como `a434h772uqh2l45oe4cpbpghj8/08vlg34l.../vt0rq3lm...`. **Eso es correcto y esperado**: es lo único que ve Microsoft, y es el punto del cifrado — ahí adentro hay historias clínicas y datos fiscales.
+
+Nunca hace falta mirar OneDrive directamente. A través del remote `backup-cifrado`, rclone descifra los nombres al vuelo:
+
+```bash
+/srv/scripts/backup-listar.sh              # resumen de todo, legible
+/srv/scripts/backup-listar.sh bases        # copias diarias y su contenido
+/srv/scripts/backup-listar.sh storage      # archivos por app y cliente
+/srv/scripts/backup-listar.sh config       # paquetes de configuracion
+/srv/scripts/backup-listar.sh storage kinetic/VanesaRodriguez   # una subruta
+```
+
+O directamente con rclone:
+
+```bash
+rclone ls backup-cifrado:bases/daily        # nombres legibles
+rclone tree backup-cifrado:storage/actual
+```
+
+> **¿Y si quisiera ver nombres legibles en la web de OneDrive?** Habría que poner `filename_encryption: off` en el remote crypt: el contenido seguiría cifrado, pero los nombres no. No conviene — las rutas por sí solas revelan a Microsoft los nombres de los clientes, los CUITs de las empresas y la estructura de los datos de pacientes. La contrapartida de tener que usar rclone para explorar es barata.
+
 ## 10. La máquina entera: snapshots de Hostinger
 
 Los tres scripts cubren **los datos y la configuración**, que es lo que no se puede reconstruir. No cubren el sistema operativo, y a propósito.
@@ -378,9 +405,16 @@ El punto de la última fila importa: si el problema es la cuenta de Hostinger (i
 
 ### Verificación del aviso por mail
 
-Probado contra un servidor SMTP real de prueba que captura el mensaje entregado (no solo "el comando no dio error"): mail completo recibido con cabeceras correctas en el caso OK; en el caso de falla, asunto `[VPS Backup] FALLO - bases` con el error concreto (`Error: file is not a database`) en el cuerpo; y `MAIL_WHEN=fallas` no manda nada cuando está todo bien.
+Probado contra un servidor SMTP real que captura el mensaje entregado (no solo "el comando no dio error"), parseando el multipart y renderizando el HTML en un navegador. Verificado: mail completo en el caso OK; en el de falla, asunto `[VPS Backup] FALLO - bases` con el error concreto en el cuerpo y la base afectada marcada en rojo en la tabla; `MAIL_WHEN=fallas` no manda nada cuando está todo bien.
 
-**Bug encontrado en esa verificación** (habría llegado a producción): `curl` no convierte los saltos de línea Unix (LF) a CRLF, que es lo que exige SMTP. El servidor veía todo el cuerpo como **una sola línea** de 3546 bytes y respondía `500 Line too long`. Lo insidioso es que una prueba con un cuerpo corto **pasa** — esa única línea entra bajo el límite de 1000 bytes — así que solo aparece con un reporte real. Se corrigió con `--crlf`, y de paso se agregó *dot-stuffing* (una línea que sea solo `.` termina el DATA antes de tiempo).
+**Cuatro bugs encontrados en esa verificación, todos los cuales habrían llegado a producción:**
+
+1. **`curl` no convierte LF a CRLF**, que es lo que exige SMTP. El servidor veía todo el cuerpo como **una sola línea** de 3546 bytes y respondía `500 Line too long`. Lo insidioso: una prueba con cuerpo corto **pasa** (esa línea única entra bajo el límite de 1000 bytes), así que solo aparece con un reporte real. Corregido con `--crlf`, más *dot-stuffing* para líneas que empiecen con punto.
+2. **Los logs del mail acumulaban corridas de días anteriores**: se leía el archivo de log desde el primer `=== Inicio ===`, así que el mail crecía con todo el historial. Ahora se captura la salida de *esta* corrida y no se lee el log acumulado.
+3. **Boundary MIME con un carácter acentuado** (`límite-...`): RFC 2046 exige ASCII puro, y los clientes no separaban las partes — el mail se habría visto roto.
+4. **Una base que fallaba desaparecía de la tabla** en vez de mostrarse en rojo: se parseaban solo las líneas `... : OK (tam)` y no las `ERROR: <base>: ...`. Se habrían leído cinco filas verdes sin notar la que faltaba.
+
+Además, `shellcheck` detectó que `local app="$1" cliente="$2" nombre="$cliente"` tomaba el `$cliente` del scope de afuera (bash expande el lado derecho antes de crear las locales) — funcionaba solo por accidente, porque el llamador tiene una variable con el mismo nombre.
 
 ### Bug corregido durante el despliegue
 
