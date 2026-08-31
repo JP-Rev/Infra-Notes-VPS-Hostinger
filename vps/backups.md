@@ -10,6 +10,8 @@ Esquema de backup del VPS, en tres piezas que se respaldan distinto porque tiene
 
 Las tres dejan **copia local en `/srv/backups`** y **copia cifrada fuera del VPS**.
 
+[`scripts/backup-all.sh`](scripts/backup-all.sh) las corre a las tres y manda **un mail con el resumen** — es lo que está en el cron (sección 8).
+
 > **Para restaurar la máquina entera** (sistema operativo incluido) no sirve ninguno de estos scripts: se usan los **snapshots de Hostinger**, a nivel hipervisor. Ver sección 7.
 
 ## 1. Bases de datos: qué se respalda y desde dónde
@@ -184,23 +186,63 @@ rclone ls backup-cifrado:bases/daily                         # deberia listar lo
 rclone ls backup-cifrado:storage/actual | head
 ```
 
-## 8. Cron
+## 8. Cron y aviso por mail
 
-Una vez que las tres corridas manuales funcionan:
+Script: [`scripts/backup-all.sh`](scripts/backup-all.sh).
+
+Corre los tres backups y manda **un solo mail** con el resumen a `juanpabloreale24@gmail.com`. Es lo que va en el cron — una línea en vez de tres:
 
 ```bash
 crontab -e
 ```
 
 ```cron
-# --- Backups del VPS (hora local, America/Argentina/Buenos_Aires) ---
-# Escalonados para no competir por disco/red entre si.
-15 3 * * * RCLONE_REMOTE="backup-cifrado:bases"  /srv/scripts/backup-databases.sh >> /srv/backups/cron.log 2>&1
-45 3 * * * STORAGE_DEST="backup-cifrado:storage" /srv/scripts/backup-storage.sh   >> /srv/backups/cron.log 2>&1
-30 4 * * * CONFIG_DEST="backup-cifrado:config"   /srv/scripts/backup-config.sh    >> /srv/backups/cron.log 2>&1
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Backups del VPS + aviso por mail (hora local, America/Argentina/Buenos_Aires)
+15 3 * * * /srv/scripts/backup-all.sh >> /srv/backups/cron.log 2>&1
 ```
 
-Cada script escribe su propio log en `/srv/backups/` (`backup.log`, `backup-storage.log`, `backup-config.log`); el `cron.log` es red de seguridad por si alguno falla antes de poder loguear.
+La línea `PATH` no es decorativa: cron corre con un PATH mínimo y sin ella `rclone`/`sqlite3`/`docker` pueden no encontrarse, con el backup fallando solo de noche y andando bien a mano.
+
+Cada script sigue escribiendo su propio log en `/srv/backups/` (`backup.log`, `backup-storage.log`, `backup-config.log`, `backup-mail.log`); el `cron.log` es red de seguridad por si algo falla antes de poder loguear.
+
+### Cómo manda el mail
+
+Sale por el **relay compartido del VPS** (ver [`mail.md`](mail.md)), con remitente `noreply@mail.frodosoft.com.ar`.
+
+⚠️ **Detalle que importa**: los scripts de backup corren en el **host**, no en un contenedor. Por eso le hablan al relay por `127.0.0.1:2525` (el puerto publicado) y **no** por la red `mail_net` — esa es para los contenedores de las apps. Es el caso de uso para el que existe ese puerto publicado.
+
+Se usa `curl`, que soporta SMTP y ya viene instalado: no hace falta `swaks`, `mailx` ni `msmtp`, ni configurar nada aparte.
+
+### El asunto dice todo
+
+```
+[VPS Backup] OK -- 2026-08-31
+[VPS Backup] FALLO - bases -- 2026-08-31
+```
+
+El cuerpo trae el resultado de cada paso con su duración, las últimas líneas del log de cada uno (incluido el error concreto si falló), el espacio en disco y los últimos backups locales — para no tener que entrar al VPS a ver qué pasó.
+
+### Opciones
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `MAIL_TO` | `juanpabloreale24@gmail.com` | Destinatario |
+| `MAIL_WHEN` | `siempre` | `fallas` para que solo avise cuando algo sale mal |
+| `MAIL_DEBUG` | `0` | `1` deja el diálogo SMTP completo y el mensaje armado en `/srv/backups/`, para diagnosticar |
+
+Sobre `MAIL_WHEN`: hoy manda mail todos los días. Si con el tiempo el mail diario se vuelve ruido que dejás de leer —que es el modo clásico en que un aviso deja de servir— conviene pasarlo a `fallas`:
+
+```cron
+15 3 * * * MAIL_WHEN=fallas /srv/scripts/backup-all.sh >> /srv/backups/cron.log 2>&1
+```
+
+El riesgo del modo `fallas` es el inverso: si el cron se rompe entero, la ausencia de mail no se nota. Un intermedio razonable es dejarlo en `siempre` y filtrar en Gmail los que digan `OK`, así el `FALLO` salta a la vista pero el diario sigue confirmando que el sistema está vivo.
+
+### Si el aviso falla, el backup no se pierde
+
+Un error al mandar el mail se registra en `/srv/backups/backup-mail.log` pero **no** afecta el resultado del backup, que ya está hecho. El código de salida de `backup-all.sh` refleja los backups, no el mail.
 
 ### Revisar que siga andando
 
@@ -309,8 +351,8 @@ El punto de la última fila importa: si el problema es la cuenta de Hostinger (i
 ## 11. Qué NO cubre este esquema todavía
 
 - **Prueba de restore real**: nadie restauró todavía una base desde un backup de producción. Hasta que eso pase, el esquema está verificado en pruebas pero no en la realidad. Es el pendiente más importante de la lista.
-- **Aviso ante fallas**: si el cron falla varios días seguidos, nadie se entera salvo que alguien mire el log. Ahora que el relay de mail (`mail.md`) está andando, se le podría agregar un mail de aviso cuando el script sale con error.
 - **Las claves privadas SSH** no se respaldan a propósito (`backup-config.sh` guarda solo `authorized_keys`). Si se pierde el VPS, se generan nuevas.
+- **El aviso por mail depende del propio VPS**: si el servidor está caído o el relay roto, no llega ni el mail de error. Detecta backups fallidos, no un VPS muerto. Para eso sirve notar la ausencia del mail diario (ver `MAIL_WHEN` en la sección 8) o un monitoreo externo.
 
 ## 12. Estado del despliegue
 
@@ -323,15 +365,22 @@ El punto de la última fila importa: si el problema es la cuenta de Hostinger (i
 - [x] `rclone` configurado: remote `onedrive-vps-backups` (OneDrive personal, 30 GiB, 27,3 libres) + remote `backup-cifrado` (crypt) encima.
 - [x] **Cifrado verificado de punta a punta**: el mismo archivo se ve como `kinetic/VanesaRodriguez/Consultorio.xlsx` (184.882 B) a través del crypt y como `a434h772uqh2l45oe4cpbpghj8/08vlg34l.../vt0rq3lm...` (184.962 B) mirando el OneDrive directo. Nombres de archivo y de carpeta opacos.
 - [x] Primera subida completa: bases y config instantáneas; storage 709 MB en ~5 min (10:42→10:47). Las siguientes son incrementales.
-- [x] Cron diario programado (bases 3:15, storage 3:45, config 4:30), con `PATH` explícito porque cron corre con un PATH mínimo.
+- [x] Cron diario programado, con `PATH` explícito porque cron corre con un PATH mínimo.
+- [x] Aviso por mail a `juanpabloreale24@gmail.com` vía el relay compartido, con `backup-all.sh` (sección 8).
 
 ### Pendientes
 
 - [ ] **Prueba de restore real** — el pendiente más importante. Idealmente sobre el cliente `Prueba` de Kinetic, que no tiene datos reales.
 - [ ] Activar los snapshots de Hostinger (sección 10) para poder recuperar la máquina entera.
-- [ ] Confirmar a los pocos días que el cron corre solo: `tail /srv/backups/cron.log` y que el `daily/` más reciente sea de hoy.
+- [ ] Confirmar a los pocos días que el cron corre solo: que llegue el mail diario y que el `daily/` más reciente sea de hoy.
 - [ ] Migrar la base de Vet-Admin de volumen Docker a bind mount bajo `/srv/storage/vetadmin/database/`, para que quede igual que las otras dos y entre en el descubrimiento automático. Hoy funciona porque está listada explícitamente, pero es una excepción innecesaria.
 - [ ] Aviso por mail cuando un backup falla (ver sección 11).
+
+### Verificación del aviso por mail
+
+Probado contra un servidor SMTP real de prueba que captura el mensaje entregado (no solo "el comando no dio error"): mail completo recibido con cabeceras correctas en el caso OK; en el caso de falla, asunto `[VPS Backup] FALLO - bases` con el error concreto (`Error: file is not a database`) en el cuerpo; y `MAIL_WHEN=fallas` no manda nada cuando está todo bien.
+
+**Bug encontrado en esa verificación** (habría llegado a producción): `curl` no convierte los saltos de línea Unix (LF) a CRLF, que es lo que exige SMTP. El servidor veía todo el cuerpo como **una sola línea** de 3546 bytes y respondía `500 Line too long`. Lo insidioso es que una prueba con un cuerpo corto **pasa** — esa única línea entra bajo el límite de 1000 bytes — así que solo aparece con un reporte real. Se corrigió con `--crlf`, y de paso se agregó *dot-stuffing* (una línea que sea solo `.` termina el DATA antes de tiempo).
 
 ### Bug corregido durante el despliegue
 
