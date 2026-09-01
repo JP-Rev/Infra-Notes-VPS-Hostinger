@@ -44,7 +44,9 @@ Docker está habilitado mediante systemd para iniciar junto con el sistema.
 
 ## 4. Nginx (reverse proxy único del VPS)
 
-Se instaló Nginx directamente en Ubuntu (no en Docker) como reverse proxy central para todos los proyectos alojados. Los contenedores **no** exponen sus puertos a Internet: Docker los publica únicamente en `127.0.0.1` y Nginx recibe las conexiones públicas por el puerto 80 (pendiente 443/HTTPS).
+Se instaló Nginx directamente en Ubuntu (no en Docker) como reverse proxy central para todos los proyectos alojados. Los contenedores **no** exponen sus puertos a Internet: Docker los publica únicamente en `127.0.0.1` y Nginx recibe las conexiones públicas.
+
+**HTTPS de punta a punta (31/08):** Nginx escucha en **443** con un certificado Origin de Cloudflare (wildcard, 15 años) y redirige 80 → 443. Cloudflare pasa a modo **Full (strict)**, así el tramo Cloudflare→VPS deja de viajar en texto plano. El sitio catch-all (`server_name _;`) **ya no sirve la app por IP pelada** — devolvía una vía para saltear Cloudflare por completo. Detalle y runbook: [`seguridad.md`](seguridad.md).
 
 Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../nginx/`](../nginx/) de este repo — ver sección 8.1):
 
@@ -91,6 +93,9 @@ Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:1
 - Subdominio + HTTPS para Facturacion-Web (`app.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
 - HTTPS para las herramientas admin (`admin-tools`, hoy HTTP plano + Basic Auth) — ver sección 5.
 - Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
+- 🔴 **HTTPS para las herramientas admin** (Portainer/File Browser/CloudBeaver, hoy HTTP plano + Basic Auth en claro) — es el riesgo abierto más grande, ver [`seguridad.md`](seguridad.md) sección 2.
+- Endurecer SSH (clave, sin password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.
+- Ocultar la IP real y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.
 - Prueba de restore real desde un backup (nunca se hizo) — ver [`backups.md`](backups.md) sección 12.
 - Activar los snapshots de Hostinger para poder restaurar la máquina entera — ver [`backups.md`](backups.md) sección 10.
 - Desplegar el relay SMTP compartido (Mailgun) — ver sección 9.
