@@ -101,7 +101,7 @@ Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ss
 
 ## 7. Pendientes generales del VPS
 
-- Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.
+- Endurecer acceso SSH (clave, sin password, fail2ban) — configs escritos y validados, **falta desplegarlos**: ver [`seguridad.md`](seguridad.md) sección 3.
 - Proxyar `frodosoft.com.ar` y `www` en Cloudflare (hoy DNS only, exponen la IP real) y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.
 - Poner Cloudflare Access delante de las herramientas admin (hoy Basic Auth sobre HTTPS, que ya es aceptable) — ver [`seguridad.md`](seguridad.md) sección 2.3.
 - Endurecer SSH (clave, sin password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.

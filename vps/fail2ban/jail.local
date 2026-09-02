@@ -1,0 +1,59 @@
+# fail2ban para este VPS.
+#
+# Deploy:  /etc/fail2ban/jail.local
+#
+# Se usa jail.local y no se edita jail.conf: jail.conf lo pisa cada
+# actualizacion del paquete, jail.local no.
+#
+# Que hace: mira los intentos de login fallidos y bloquea la IP de origen a
+# nivel de firewall por un rato. No reemplaza a deshabilitar la autenticacion
+# por contrasena (eso es lo que realmente corta el ataque) -- fail2ban es la
+# capa que ademas deja de gastar CPU y de llenar el log con los escaneos.
+
+[DEFAULT]
+
+# No banear nunca al propio servidor ni a las redes privadas.
+#
+# 💡 Si tenes IP fija en casa o en la oficina, agregala aca separada por
+# espacios: es la red de contencion contra banearte a vos mismo.
+ignoreip = 127.0.0.1/8 ::1 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16
+
+# 5 fallos en 10 minutos -> 1 hora de baneo.
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+
+# Reincidencia: cada vez que la misma IP vuelve a caer, el baneo se multiplica
+# (1h, 2h, 4h...) hasta una semana. Un escaneo insistente se va a la nada solo,
+# mientras que un error propio se perdona rapido.
+bantime.increment = true
+bantime.factor    = 2
+bantime.maxtime   = 1w
+
+# Ubuntu 24.04 no garantiza /var/log/auth.log (el logging va a journald), asi
+# que se lee del journal. Con el backend de archivo, fail2ban arranca pero no
+# ve nada y no banea nunca -- falla en silencio, que es lo peor que puede
+# pasarle a algo asi.
+backend = systemd
+
+banaction = ufw
+
+[sshd]
+enabled = true
+port    = ssh
+mode    = aggressive
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# POR QUE NO HAY JAULAS PARA NGINX
+#
+# 🔴 Todo el trafico HTTP de este VPS entra por Cloudflare, asi que en los logs
+# de Nginx el "cliente" es SIEMPRE una IP de Cloudflare, no la del visitante
+# real. Una jaula de nginx aca no banearia al atacante: banearia a Cloudflare,
+# y con eso al VPS entero para todo el mundo.
+#
+# Para poder tener jaulas de Nginx primero hay que restaurar la IP real del
+# visitante (set_real_ip_from con los rangos de Cloudflare + CF-Connecting-IP),
+# que es parte del paso 4 en ../seguridad.md. Recien despues tiene sentido
+# volver aca y agregar, por ejemplo, una jaula de nginx-http-auth.
+# ────────────────────────────────────────────────────────────────────────────

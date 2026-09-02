@@ -208,7 +208,11 @@ Basic Auth sobre HTTPS es aceptable, pero para herramientas con este nivel de pr
 
 La diferencia importante es *dónde* se valida: Access autentica en el borde de Cloudflare, así que **una request no autenticada nunca llega al VPS**. Con Basic Auth, en cambio, cualquiera puede golpear tu Nginx todo el día probando contraseñas.
 
-Se configura en **Zero Trust → Access → Applications**, con una política de "emails permitidos" y login por PIN al correo o cuenta Google. Recomendado para estos tres subdominios; los configs de Nginx no cambian (la Basic Auth queda como segunda capa).
+Se configura en **Zero Trust → Access → Applications**, con una política de "emails permitidos" y login por PIN al correo o cuenta Google. Los configs de Nginx no cambian (la Basic Auth queda como segunda capa).
+
+**Además resuelve una molestia real de UX.** Los navegadores guardan las credenciales Basic Auth **por origen**, no por realm — así que aunque los cuatro subdominios usen la misma contraseña y el mismo realm, te la piden **cuatro veces**: una en `tools.`, otra en `portainer.`, otra en `files.` y otra en `db.`. Una sola aplicación de Access puede cubrir los cuatro hostnames con un único login.
+
+Es de las pocas mejoras que dan más seguridad y **menos** fricción al mismo tiempo.
 
 ### 2.4 DNS en Cloudflare
 
@@ -312,13 +316,119 @@ Los tres sitios se probaron contra un **Nginx 1.24.0 real** con backends simulad
 
 ⚠️ Detalle encontrado al probar: **el handshake de WebSocket viaja por HTTP/1.1, no por HTTP/2** (en HTTP/2 las cabeceras `Upgrade`/`Connection` están prohibidas y se descartan). Los navegadores lo hacen así automáticamente, pero si alguna vez probás un WebSocket con `curl`, hay que forzar `--http1.1` o parece que el proxy está mal configurado cuando no lo está.
 
-## 3. SSH — pendiente
+## 3. SSH y fail2ban
 
-- Autenticación solo por clave, `PasswordAuthentication no`.
-- `PermitRootLogin prohibit-password`.
-- `fail2ban` para cortar los intentos automatizados.
+SSH con autenticación por contraseña, en el puerto 22 y con IP pública, recibe intentos de login automatizados de forma constante. Es el vector de ataque más común contra un VPS, y el único que hoy sigue abierto de par en par.
 
-Es el vector de ataque automatizado más común contra un VPS con IP pública.
+Archivos: [`ssh/99-hardening.conf`](ssh/99-hardening.conf) y [`fail2ban/jail.local`](fail2ban/jail.local).
+
+### 3.1 🔴 Antes que nada: el riesgo es quedarte afuera
+
+Deshabilitar la contraseña **sin tener una clave que funcione** deja el VPS inaccesible por SSH. El orden de abajo está pensado para que eso no pueda pasar: se prueba la clave **antes** de sacar la contraseña, y siempre con una sesión de rescate abierta.
+
+Red de contención si algo sale mal igual: **Hostinger tiene una consola de navegador** en su panel (Browser terminal / VNC), que no pasa por SSH. Confirmá que sabés dónde está **antes** de empezar.
+
+### 3.2 Crear la clave (en tu PC, no en el VPS)
+
+Si ya tenés una clave que usás para el VPS, saltá a 3.3.
+
+```powershell
+# En PowerShell de Windows
+ssh-keygen -t ed25519 -C "juanpablo-vps"
+# Enter para aceptar la ruta por defecto (C:\Users\<vos>\.ssh\id_ed25519)
+# Poner una passphrase: si te roban la notebook, la clave sola no alcanza
+```
+
+**La clave privada (`id_ed25519`, sin extensión) no sale nunca de tu PC.** Lo que se copia al servidor es la pública (`id_ed25519.pub`).
+
+### 3.3 Instalar la clave pública en el VPS
+
+`ssh-copy-id` no existe en Windows, así que se hace a mano:
+
+```powershell
+# En PowerShell, muestra la clave publica
+type $env:USERPROFILE\.ssh\id_ed25519.pub
+```
+
+Copiá esa línea (empieza con `ssh-ed25519 AAAA...`) y en el VPS:
+
+```bash
+mkdir -p /root/.ssh && chmod 700 /root/.ssh
+nano /root/.ssh/authorized_keys
+# pegar la linea completa, en una sola linea
+chmod 600 /root/.ssh/authorized_keys
+```
+
+### 3.4 Probar la clave SIN cerrar la sesión actual
+
+Este es **el paso que no se saltea**. Dejá abierta la sesión SSH que ya tenés y abrí una **segunda ventana**:
+
+```powershell
+ssh root@179.198.127.11
+```
+
+Tiene que entrar **sin pedirte la contraseña del servidor** (te puede pedir la passphrase de tu clave, que es otra cosa). Si te pide la contraseña de root, la clave no está funcionando: **no sigas**, revisá permisos y contenido de `authorized_keys`.
+
+### 3.5 Aplicar el endurecimiento
+
+Recién con la clave funcionando, y con la sesión de rescate todavía abierta:
+
+```bash
+cd /srv/infra-notes && git pull origin main
+cp vps/ssh/99-hardening.conf /etc/ssh/sshd_config.d/99-hardening.conf
+
+# Validar ANTES de recargar. Si falla, no recargues.
+sshd -t
+
+# Ver que valores quedan efectivamente aplicados
+sshd -T | grep -iE "^(passwordauthentication|permitrootlogin|pubkeyauthentication|maxauthtries)"
+
+systemctl reload ssh
+```
+
+`sshd -T` tiene que mostrar `passwordauthentication no` y `permitrootlogin without-password` (es el nombre interno de `prohibit-password`).
+
+Ahora abrí una **tercera** ventana y entrá de nuevo. Si entra, cerrá recién ahí las anteriores.
+
+### 3.6 fail2ban
+
+```bash
+apt-get install -y fail2ban
+cp /srv/infra-notes/vps/fail2ban/jail.local /etc/fail2ban/jail.local
+
+fail2ban-client -t          # validar antes de arrancar
+systemctl enable --now fail2ban
+fail2ban-client status sshd
+```
+
+Configuración: 5 fallos en 10 minutos → 1 hora de baneo, y **el baneo se duplica** con cada reincidencia hasta una semana. Así un escaneo insistente se va apagando solo, mientras que un error propio se perdona rápido.
+
+Comandos útiles:
+
+```bash
+fail2ban-client status sshd              # cuantas IPs baneadas
+fail2ban-client set sshd unbanip 1.2.3.4 # desbanear (si te baneaste vos)
+```
+
+💡 Si tenés IP fija en casa o la oficina, agregala a `ignoreip` en `jail.local`: es la red de contención contra banearte a vos mismo.
+
+### 3.7 Dos decisiones que conviene entender
+
+**Se lee del journal, no de `/var/log/auth.log`.** Ubuntu 24.04 no garantiza ese archivo (el logging va a journald). Con el backend de archivo, fail2ban arranca sin error, no ve nada y **no banea nunca** — falla en silencio, que es lo peor que le puede pasar a algo así. Por eso `backend = systemd`.
+
+**No hay jaulas para Nginx, a propósito.** 🔴 Todo el tráfico HTTP entra por Cloudflare, así que en los logs de Nginx el cliente es **siempre una IP de Cloudflare**, no la del visitante real. Una jaula de Nginx no banearía al atacante: banearía a Cloudflare, y con eso al VPS entero para todo el mundo. Para poder tenerlas hay que restaurar antes la IP real del visitante (`set_real_ip_from` con los rangos de Cloudflare), que es parte del paso 4.
+
+**Se deja `AllowTcpForwarding yes`** aunque endurecer suele implicar apagarlo: es lo que permite el acceso de emergencia a las herramientas admin por túnel (`ssh -L`), que es la red de contención si se rompen los subdominios.
+
+### 3.8 Estado de verificación
+
+Probado contra **OpenSSH 9.6p1** y **fail2ban 1.0.2** (las versiones de Ubuntu 24.04):
+
+- `sshd -t` pasa con el drop-in aplicado, y `sshd -T` confirma los valores efectivos: `passwordauthentication no`, `permitrootlogin without-password`, `maxauthtries 3`, `logingracetime 20`, `x11forwarding no`, `allowtcpforwarding yes`.
+- `fail2ban-client -t` valida la configuración; la jaula `sshd` queda habilitada leyendo del journal (`_SYSTEMD_UNIT=sshd.service`) con `bantime` incremental y acción `ufw`.
+- El filtro se probó con líneas de log reales: **matchea los intentos fallidos e ignora el login exitoso por clave pública** (3 de 4 líneas, la buena descartada).
+
+⚠️ El drop-in va en `/etc/ssh/sshd_config.d/` en vez de editar `sshd_config`: ese directorio se incluye en la **primera línea** del archivo principal, y sshd usa el **primer** valor que encuentra para cada opción. O sea que lo del drop-in gana, sin tener que modificar el archivo del sistema (que además se pisa en cada actualización).
 
 ## 4. Ocultar la IP real — pendiente
 
