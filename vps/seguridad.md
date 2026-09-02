@@ -143,6 +143,7 @@ Si algo dependía de ese acceso por IP, la configuración anterior quedó coment
 |---|---|---|
 | Error **526** en el navegador | Cloudflare en Full (strict) pero el origen no tiene el certificado bien | Volver Cloudflare a Flexible, arreglar el origen, reintentar |
 | Error **522** | Nada escuchando en 443 en el origen | `systemctl status nginx`, `ss -tlnp \| grep 443`, revisar UFW |
+| Error **520** en un subdominio nuevo | **No hay ningún `server` block para ese `server_name`**, así que la request cae en el sitio por defecto, que devuelve `444` (cierra sin responder) y Cloudflare no sabe interpretarlo | Falta desplegar el sitio de ese subdominio y recargar Nginx. Verificar con `curl -kI --resolve <sub>.frodosoft.com.ar:443:127.0.0.1 https://<sub>.frodosoft.com.ar/` — si no responde, el block no está cargado |
 | `nginx -t` falla al cargar el certificado | El `.pem` y el `.key` no son pareja | Comparar los md5 del punto 1.3 |
 | La app carga pero las llamadas a la API fallan | Cookies marcadas `Secure` que antes viajaban por HTTP | Ahora `X-Forwarded-Proto` es `https`, que es lo correcto; revisar logs del `server` |
 
