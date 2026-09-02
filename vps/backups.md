@@ -10,6 +10,27 @@ Esquema de backup del VPS, en tres piezas que se respaldan distinto porque tiene
 
 Las tres dejan **copia local en `/srv/backups`** y **copia cifrada fuera del VPS**.
 
+### Cuánto pasado se conserva
+
+| Qué | Se conservan | Alcance real | Variable |
+|---|---|---|---|
+| Bases — diarias | **7** | Cualquier día de la última semana | `KEEP_DAILY` |
+| Bases — semanales | **4** | Los últimos 4 domingos (~1 mes) | `KEEP_WEEKLY` |
+| Configuración del VPS | **14** paquetes | Últimos 14 días | `KEEP_CONFIG` |
+| Storage — archivo de borrados | **30 días** | Lo borrado o pisado en el último mes | `KEEP_ARCHIVE_DAYS` |
+
+Aplica igual a la copia local y a la de OneDrive.
+
+⚠️ **El storage funciona distinto y conviene tenerlo claro:** `actual/` es un espejo del estado de hoy, **sin versiones**. Los 30 días aplican solo a lo que se **borró o se pisó** (que va a `archivo/<fecha>/`). O sea: un archivo que sigue existiendo está siempre en su versión actual; uno borrado hace 10 días se recupera, uno borrado hace 40 ya no.
+
+Para cambiar la retención no hace falta tocar los scripts — son variables de entorno en la línea del cron:
+
+```cron
+15 3 * * * KEEP_DAILY=14 KEEP_WEEKLY=8 /srv/scripts/backup-all.sh >> /srv/backups/cron.log 2>&1
+```
+
+Las bases comprimen muchísimo (la más grande, Kinetic/VanesaRodriguez, ocupa 316 KB), así que duplicar su retención es casi gratis en disco. El que pesa es el storage: ~709 MB.
+
 [`scripts/backup-all.sh`](scripts/backup-all.sh) las corre a las tres y manda **un mail HTML con el resumen** — es lo que está en el cron (sección 8). [`scripts/backup-listar.sh`](scripts/backup-listar.sh) muestra qué hay en OneDrive con nombres legibles (sección 9).
 
 > **Para restaurar la máquina entera** (sistema operativo incluido) no sirve ninguno de estos scripts: se usan los **snapshots de Hostinger**, a nivel hipervisor. Ver sección 7.
