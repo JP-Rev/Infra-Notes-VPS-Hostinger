@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Herramientas del VPS</title>
+<style>
+  :root{color-scheme:light dark}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       background:#f4f5f7;color:#1f2933;
+       font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  .wrap{width:100%;max-width:560px;padding:32px 24px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:#6b7580;font-size:13px;margin:0 0 24px}
+  a.card{display:block;background:#fff;border:1px solid #e3e7eb;border-radius:10px;
+         padding:16px 18px;margin-bottom:12px;text-decoration:none;color:inherit;
+         transition:border-color .15s, transform .15s}
+  a.card:hover{border-color:#1f6feb;transform:translateY(-1px)}
+  .n{font-weight:600;font-size:15px}
+  .d{color:#6b7580;font-size:12.5px;margin-top:3px}
+  .warn{background:#fff8e6;border:1px solid #f0dcae;border-radius:8px;padding:12px 14px;
+        font-size:12.5px;color:#6b5a2b;margin-top:20px;line-height:1.5}
+  @media (prefers-color-scheme:dark){
+    body{background:#12161c;color:#e6e9ee}
+    a.card{background:#1a1f27;border-color:#2b323c}
+    .d,.sub{color:#8b949e}
+    .warn{background:#2a2416;border-color:#4a3f22;color:#d6c68d}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Herramientas del VPS</h1>
+  <p class="sub">srv1901284 &middot; frodosoft.com.ar</p>
+
+  <a class="card" href="https://portainer.frodosoft.com.ar/">
+    <div class="n">Portainer</div>
+    <div class="d">Contenedores, imagenes, logs y consola de Docker</div>
+  </a>
+
+  <a class="card" href="https://files.frodosoft.com.ar/">
+    <div class="n">File Browser</div>
+    <div class="d">Archivos de /srv: storage de clientes, certificados, backups</div>
+  </a>
+
+  <a class="card" href="https://db.frodosoft.com.ar/">
+    <div class="n">CloudBeaver</div>
+    <div class="d">Bases SQLite de Facturacion-Web, Kinetic y Vet-Admin</div>
+  </a>
+
+  <div class="warn">
+    <strong>Ojo.</strong> Estas tres herramientas operan sobre produccion.
+    Portainer controla Docker (equivale a root en la maquina), File Browser ve
+    claves privadas y certificados de ARCA, y CloudBeaver escribe directo sobre
+    las bases, sin la validacion de las apps. Antes de cambiar algo, conviene
+    tener a mano el backup del dia.
+  </div>
+</div>
+</body>
+</html>

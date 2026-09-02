@@ -15,7 +15,7 @@ Cada proyecto alojado se ubica bajo `/srv`, siguiendo esta estructura:
 
 Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) actúa como reverse proxy único hacia todos los proyectos. Cada contenedor publica sus puertos únicamente en `127.0.0.1` (loopback); solo Nginx expone los puertos 80/443 hacia Internet.
 
-Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudflare, proxied, modo SSL/TLS **Flexible**), y dentro de cada subdominio, **una ruta `/<slug>` por cliente** cuando la app es multiempresa. Ver [`plan-multiempresa-y-backups.md`](plan-multiempresa-y-backups.md).
+Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudflare, proxied, modo SSL/TLS **Full (strict)** desde el 31/08), y dentro de cada subdominio, **una ruta `/<slug>` por cliente** cuando la app es multiempresa. Ver [`plan-multiempresa-y-backups.md`](plan-multiempresa-y-backups.md) y [`vps/seguridad.md`](vps/seguridad.md).
 
 ## Documentos
 
@@ -44,12 +44,12 @@ Los sitios reales de `/etc/nginx/sites-available/` tienen copia versionada en [`
 
 ## Herramientas de administración
 
-Portainer, File Browser y CloudBeaver se exponen por Nginx en puertos dedicados con HTTP Basic Auth (no por túnel SSH — ver `vps/servidor-base.md` sección 5 para el detalle y el pendiente de HTTPS):
+Portainer, File Browser y CloudBeaver se exponen por subdominio con HTTPS vía Cloudflare, con Basic Auth como segunda capa (ver `vps/servidor-base.md` sección 5 y `vps/seguridad.md` sección 2):
 
 | Herramienta | Alcance | Compose | Puerto público |
 |---|---|---|---|
-| Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) | `8443` (Basic Auth) |
-| File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) | `8081` (Basic Auth) |
-| CloudBeaver | Base SQLite de Facturacion-Web | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `8979` (Basic Auth) |
+| Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) | `portainer.frodosoft.com.ar` (HTTPS + Basic Auth) |
+| File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) | `files.frodosoft.com.ar` (HTTPS + Basic Auth) |
+| CloudBeaver | Bases SQLite de las 3 apps | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `db.frodosoft.com.ar` (HTTPS + Basic Auth) |
 
 Instrucciones de despliegue en el VPS: ver sección 8 de [`vps/servidor-base.md`](vps/servidor-base.md).

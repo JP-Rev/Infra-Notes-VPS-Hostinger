@@ -160,19 +160,156 @@ Los cuatro sitios se probaron contra un **Nginx 1.24.0 real** (la misma versión
 
 ⚠️ Se usó `listen 443 ssl http2;` y **no** `http2 on;`: esa forma es de Nginx 1.25.1+ y en el 1.24 del VPS haría fallar `nginx -t`.
 
-## 2. Herramientas de administración — el riesgo más grande que queda
+## 2. Herramientas de administración
 
-**Pendiente, es el próximo paso.**
+### 2.1 El problema
 
-Portainer (`:8443`), File Browser (`:8081`) y CloudBeaver (`:8979`) se sirven por **HTTP plano** con Basic Auth, directo a la IP del VPS, sin pasar por Cloudflare. Eso significa que:
+Portainer (`:8443`), File Browser (`:8081`) y CloudBeaver (`:8979`) se servían por **HTTP plano** con Basic Auth, directo a la IP del VPS, **sin pasar por Cloudflare**:
 
-- 🔴 La contraseña de Basic Auth **viaja en texto plano en cada request**. Cualquiera en el camino de red la lee.
-- 🔴 **Portainer controla Docker**, lo que equivale a root en la máquina. File Browser ve todo `/srv`, incluidos certificados ARCA y claves privadas. CloudBeaver ve las bases de los tres sistemas.
+- 🔴 La contraseña de Basic Auth **viajaba en texto plano en cada request**.
+- 🔴 **Portainer controla Docker**, lo que equivale a root en la máquina. File Browser ve todo `/srv`, incluidos certificados ARCA y claves privadas. CloudBeaver tiene lectura/escritura sobre las bases de los tres sistemas.
 - Estos puertos **no** se benefician del paso 1: no pasan por Cloudflare.
 
-Plan: un subdominio por herramienta (`portainer.`, `files.`, `db.frodosoft.com.ar`) detrás de Cloudflare con el mismo certificado wildcard, y cerrar 8443/8081/8979 en UFW. Se hace por subdominio y no por path porque Portainer y CloudBeaver no se llevan bien con un prefijo de ruta.
+Era el agujero más grande del VPS, más grave que el tramo Cloudflare→origen.
 
-Además, **la contraseña de Basic Auth actual hay que considerarla comprometida** (viajó en claro durante semanas) y rotarla, junto con la de Portainer y la de File Browser.
+### 2.2 La solución: un subdominio por herramienta
+
+| Herramienta | Subdominio | Backend (loopback) |
+|---|---|---|
+| Portainer | `portainer.frodosoft.com.ar` | `https://127.0.0.1:9443` (autofirmado) |
+| File Browser | `files.frodosoft.com.ar` | `http://127.0.0.1:8080` |
+| CloudBeaver | `db.frodosoft.com.ar` | `http://127.0.0.1:8978` |
+
+Más una cuarta entrada, que es solo una página con los tres links:
+
+| | `tools.frodosoft.com.ar` | página estática, sin proxy |
+|---|---|---|
+
+**Por qué un subdominio por herramienta y no `tools.frodosoft.com.ar/portainer/` proxeando a cada una:**
+
+**Portainer no soporta servirse bajo un prefijo de ruta.** Asume estar en la raíz del dominio, así que bajo un prefijo sus assets y llamadas a su API salen apuntando a `/` y la interfaz queda rota. No se arregla desde Nginx: es una limitación de Portainer.
+
+File Browser (`--baseurl`) y CloudBeaver (`rootURI`) sí lo soportarían, pero habría que reconfigurar los dos contenedores y Portainer —justo el más crítico— quedaría afuera igual. El intercambio es malo:
+
+| | 3 subdominios | 1 subdominio + rutas |
+|---|---|---|
+| Registros DNS | 3 (una vez, dos minutos) | 1 |
+| Cambios en contenedores | ninguno | File Browser + CloudBeaver |
+| Portainer | anda | **no anda** |
+
+La única puerta de entrada que se quería con esa idea se resuelve más barato con `tools.frodosoft.com.ar`: una página estática con los tres links, cada herramienta sirviéndose en su raíz. Y para Cloudflare Access tampoco hace falta unificar — una sola aplicación de Access puede cubrir varios hostnames.
+
+Se **mantiene la Basic Auth** además del login propio de cada herramienta. No es redundancia inútil: si aparece un bypass de autenticación en Portainer (ya ha pasado), la Basic Auth sigue tapando el agujero.
+
+### 2.3 Mejor todavía: Cloudflare Access
+
+Basic Auth sobre HTTPS es aceptable, pero para herramientas con este nivel de privilegio hay algo bastante mejor y **gratis hasta 50 usuarios**: **Cloudflare Access** (Zero Trust).
+
+La diferencia importante es *dónde* se valida: Access autentica en el borde de Cloudflare, así que **una request no autenticada nunca llega al VPS**. Con Basic Auth, en cambio, cualquiera puede golpear tu Nginx todo el día probando contraseñas.
+
+Se configura en **Zero Trust → Access → Applications**, con una política de "emails permitidos" y login por PIN al correo o cuenta Google. Recomendado para estos tres subdominios; los configs de Nginx no cambian (la Basic Auth queda como segunda capa).
+
+### 2.4 DNS en Cloudflare
+
+Crear tres registros, **todos proxied (nube naranja)**:
+
+| Tipo | Nombre | Contenido | Proxy |
+|---|---|---|---|
+| CNAME | `portainer` | `frodosoft.com.ar` | Proxied |
+| CNAME | `files` | `frodosoft.com.ar` | Proxied |
+| CNAME | `db` | `frodosoft.com.ar` | Proxied |
+| CNAME | `tools` | `frodosoft.com.ar` | Proxied |
+
+El certificado wildcard del paso 1 (`*.frodosoft.com.ar`) ya los cubre — no hay que emitir nada nuevo.
+
+### 2.5 Rotar credenciales (la vieja está comprometida)
+
+🔴 **La contraseña de Basic Auth viajó en texto claro durante semanas.** Hay que darla por conocida y rotarla, no reutilizarla:
+
+```bash
+# Nueva contrasena de Basic Auth (pide la contrasena de forma interactiva)
+apt-get install -y apache2-utils
+htpasswd -c /etc/nginx/.htpasswd_admin_tools admin
+chmod 640 /etc/nginx/.htpasswd_admin_tools
+chown root:www-data /etc/nginx/.htpasswd_admin_tools
+```
+
+Y también, por el mismo motivo, cambiar:
+
+- La contraseña del **login interno de Portainer** (la de su propia pantalla, distinta de la Basic Auth).
+- La del **login interno de File Browser** — confirmar además que no siguen las credenciales por defecto `admin`/`admin`.
+- La de **CloudBeaver**.
+
+### 2.6 Desplegar
+
+```bash
+cd /srv/infra-notes && git pull origin main
+
+cp nginx/conf.d/websocket.conf /etc/nginx/conf.d/websocket.conf
+
+cp nginx/admin-portainer.conf    /etc/nginx/sites-available/admin-portainer
+cp nginx/admin-filebrowser.conf  /etc/nginx/sites-available/admin-filebrowser
+cp nginx/admin-cloudbeaver.conf  /etc/nginx/sites-available/admin-cloudbeaver
+cp nginx/admin-tools-index.conf  /etc/nginx/sites-available/admin-tools-index
+
+# La pagina indice
+mkdir -p /var/www/tools
+cp nginx/html/tools-index.html /var/www/tools/index.html
+
+for s in admin-portainer admin-filebrowser admin-cloudbeaver admin-tools-index; do
+    ln -sf /etc/nginx/sites-available/$s /etc/nginx/sites-enabled/$s
+done
+
+nginx -t && systemctl reload nginx
+```
+
+Probar los tres subdominios en el navegador **antes** de cerrar los puertos viejos: entrar a cada uno, pasar la Basic Auth, loguearte en la herramienta, y en Portainer abrir la consola de un contenedor (eso ejercita el WebSocket).
+
+### 2.7 Recién ahora, cerrar el acceso viejo
+
+Con los tres subdominios funcionando:
+
+```bash
+# Sacar el sitio viejo que servia por 8443/8081/8979
+rm -f /etc/nginx/sites-enabled/admin-tools
+nginx -t && systemctl reload nginx
+
+# Cerrar los puertos en el firewall
+ufw delete allow 8443
+ufw delete allow 8081
+ufw delete allow 8979
+ufw status numbered
+```
+
+Confirmar desde **afuera del VPS** (desde tu PC, no por SSH) que ya no responden:
+
+```bash
+curl -m 5 http://179.198.127.11:8443/ ; echo "exit: $?"
+curl -m 5 http://179.198.127.11:8081/ ; echo "exit: $?"
+curl -m 5 http://179.198.127.11:8979/ ; echo "exit: $?"
+```
+
+Los tres tienen que dar timeout (exit 28). Si alguno responde, el puerto sigue abierto.
+
+⚠️ **No cierres los puertos antes de confirmar que los subdominios andan.** Si algo falla en el medio te quedás sin acceso a Portainer justo cuando lo necesitás para diagnosticar. El acceso por SSH sigue siendo la red de contención.
+
+### 2.8 Límite de subida en File Browser
+
+Cloudflare corta las requests de más de **100 MB** en el plan gratuito, así que subir un archivo más grande por File Browser va a fallar con error 413 aunque Nginx lo permita. Para mover archivos grandes al VPS, `scp`/`rsync` directo por SSH.
+
+### 2.9 Estado de verificación
+
+Los tres sitios se probaron contra un **Nginx 1.24.0 real** con backends simulados (incluido uno con HTTPS autofirmado, como Portainer):
+
+- `nginx -t` pasa en los tres.
+- Sin credenciales devuelven **401**; con credenciales llegan al backend con **200**.
+- Portainer funciona contra un backend **HTTPS autofirmado** (`proxy_ssl_verify off`).
+- Los tres redirigen 80 → 443 con `301`.
+- **WebSocket verificado**: con `Upgrade: websocket` el backend recibe `Connection: upgrade`; sin él recibe `Connection: close`. Esto último importa — mandar `upgrade` siempre rompe las requests normales con keepalive.
+- `X-Forwarded-Proto` llega como `https`.
+- `tools.frodosoft.com.ar` sirve la página índice detrás de Basic Auth (401 sin credenciales, 200 con los tres links).
+
+⚠️ Detalle encontrado al probar: **el handshake de WebSocket viaja por HTTP/1.1, no por HTTP/2** (en HTTP/2 las cabeceras `Upgrade`/`Connection` están prohibidas y se descartan). Los navegadores lo hacen así automáticamente, pero si alguna vez probás un WebSocket con `curl`, hay que forzar `--http1.1` o parece que el proxy está mal configurado cuando no lo está.
 
 ## 3. SSH — pendiente
 

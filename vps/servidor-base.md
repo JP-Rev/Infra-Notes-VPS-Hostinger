@@ -52,48 +52,58 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 
 | Sitio | Archivo de sitio | Sirve |
 |---|---|---|
-| `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Facturacion-Web (`/`, `/api/`), `server_name _;` (catch-all, acceso legacy por IP directa). Hasta el 17/08 también tenía Kinetic por path (`/kinetic/<slug>/`) — se sacó al confirmarse el subdominio de Kinetic |
-| `admin-tools` | `/etc/nginx/sites-available/admin-tools` | Portainer/File Browser/CloudBeaver — ver sección 5 |
-| `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic por subdominio (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
-| `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin por subdominio (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
-| `app-frodosoft` | `/etc/nginx/sites-available/app-frodosoft` | Facturacion-Web por subdominio (`app.frodosoft.com.ar/`) — ver `../proyectos/facturacion-web.md` |
+| `app-frodosoft` | `/etc/nginx/sites-available/app-frodosoft` | Facturacion-Web, una ruta por empresa (`app.frodosoft.com.ar/<Empresa>/`) — ver `../proyectos/facturacion-web.md` |
+| `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic, una ruta por cliente (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
+| `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
+| `admin-portainer` | `/etc/nginx/sites-available/admin-portainer` | Portainer (`portainer.frodosoft.com.ar`) — ver sección 5 |
+| `admin-filebrowser` | `/etc/nginx/sites-available/admin-filebrowser` | File Browser (`files.frodosoft.com.ar`) — ver sección 5 |
+| `admin-cloudbeaver` | `/etc/nginx/sites-available/admin-cloudbeaver` | CloudBeaver (`db.frodosoft.com.ar`) — ver sección 5 |
+| `admin-tools-index` | `/etc/nginx/sites-available/admin-tools-index` | Página índice con los links a las tres herramientas (`tools.frodosoft.com.ar`) — ver sección 5 |
+| `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Sitio por defecto (`server_name _;`). **Devuelve `444`**: ya no sirve ninguna app por IP pelada |
 
-⚠️ El archivo `facturacion-web` mezcla rutas de dos proyectos (arrastre histórico). Evaluar separarlo cuando se reordene Nginx (ver `../plan-multiempresa-y-backups.md` sección 4).
+Retirados: el sitio `admin-tools` (reemplazado por los tres `admin-*` de arriba, 31/08) y las rutas legacy `/kinetic/<slug>/` que vivían dentro de `facturacion-web` (17/08).
 
-**DNS/HTTPS de los subdominios (17/08):** `kinetic.frodosoft.com.ar` y `vetadmin.frodosoft.com.ar` son CNAME a `frodosoft.com.ar` en Cloudflare, **proxied** (nube naranja). El modo SSL/TLS de Cloudflare tiene que estar en **Flexible** (Cloudflare habla con el VPS por HTTP plano en el puerto 80; si está en "Full" da error 522 porque el VPS no tiene nada escuchando en 443). `frodosoft.com.ar` y `www.frodosoft.com.ar` siguen sin proxy (DNS only) — Cloudflare avisa que eso expone la IP real; no es grave (ya está documentada acá) pero es candidato a proxyarse también cuando se arme el subdominio de Facturacion-Web.
+**DNS y SSL/TLS de Cloudflare (actualizado 31/08):** todos los subdominios son CNAME a `frodosoft.com.ar`, **proxied** (nube naranja).
+
+⚠️ El modo SSL/TLS es **Full (strict)** desde el 31/08 — antes era "Flexible". **No volver a Flexible**: Nginx ahora escucha en 443 con certificado Origin y redirige el 80, así que Flexible haría que Cloudflare hable HTTP contra un puerto que solo redirige, generando un bucle de redirecciones. Ver [`seguridad.md`](seguridad.md) sección 1.
+
+`frodosoft.com.ar` y `www.frodosoft.com.ar` siguen sin proxy (DNS only), lo que expone la IP real del VPS — pendiente, ver [`seguridad.md`](seguridad.md) sección 4. Desde que el catch-all devuelve `444`, esos dos nombres **ya no sirven contenido**.
 
 ## 5. Herramientas de administración
 
-**Estado real (no es lo que se planeó originalmente):** Portainer, File Browser y CloudBeaver se exponen por Nginx en puertos dedicados con HTTP Basic Auth, en vez de solo por túnel SSH. Sitio: `/etc/nginx/sites-available/admin-tools`.
+Portainer, File Browser y CloudBeaver se exponen **por subdominio con HTTPS vía Cloudflare** (31/08), con Basic Auth como segunda capa además del login propio de cada herramienta:
 
-| Herramienta | Compose | Puerto interno (loopback) | Puerto público (Nginx + Basic Auth) |
+| Herramienta | Compose | Backend (loopback) | Acceso público |
 |---|---|---|---|
-| Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | `8443` |
-| File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | `8081` |
-| CloudBeaver (Facturacion-Web + Vet-Admin + Kinetic/VanesaRodriguez) | [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `127.0.0.1:8978` | `8979` |
+| Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | `https://portainer.frodosoft.com.ar` |
+| File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | `https://files.frodosoft.com.ar` |
+| CloudBeaver (Facturacion-Web + Vet-Admin + Kinetic/VanesaRodriguez) | [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `127.0.0.1:8978` | `https://db.frodosoft.com.ar` |
 
-Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (no está en este repo — nunca commitear ese archivo).
+Sitios de Nginx: [`../nginx/admin-portainer.conf`](../nginx/admin-portainer.conf), [`admin-filebrowser.conf`](../nginx/admin-filebrowser.conf), [`admin-cloudbeaver.conf`](../nginx/admin-cloudbeaver.conf), más [`admin-tools-index.conf`](../nginx/admin-tools-index.conf) que sirve `tools.frodosoft.com.ar`, una página con los tres links (única puerta que recordar). Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (nunca commitear ese archivo).
 
-⚠️ **Pendiente importante:** los puertos 8443/8081/8979 sirven HTTP plano (no HTTPS), así que el usuario/contraseña de Basic Auth viaja sin cifrar. Portainer maneja Docker con privilegios equivalentes a root y File Browser ve certificados y claves privadas — hay que ponerles HTTPS (mismo mecanismo que `kinetic.frodosoft.com.ar`: subdominio + Cloudflare) antes de confiar en esta exposición a largo plazo.
+**Esquema anterior, ya retirado:** los puertos `8443`/`8081`/`8979` servían HTTP plano, con la contraseña de Basic Auth viajando en texto claro en cada request, y sin pasar por Cloudflare. Como Portainer equivale a root en la máquina y File Browser ve las claves privadas, era el riesgo más grande del VPS. Esos puertos están cerrados en UFW y la contraseña vieja se rotó por comprometida. Detalle y runbook: [`seguridad.md`](seguridad.md) sección 2.
+
+💡 Mejora recomendada, todavía no aplicada: **Cloudflare Access** delante de estos tres subdominios (gratis hasta 50 usuarios). Autentica en el borde, así una request no autenticada nunca llega al VPS — ver `seguridad.md` sección 2.3.
 
 ⚠️ File Browser tiene acceso a todo `/srv`, incluyendo certificados, claves privadas (`.pem`) y storage de clientes. Cambiar la contraseña por defecto de File Browser (`admin`/`admin`, la de su propio login interno, distinta de la Basic Auth de Nginx) en el primer uso si no se hizo ya.
 
-Alternativa descartada por ahora: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`) — más seguro pero menos cómodo; queda como opción de repliegue si el hardening de HTTPS no se hace pronto.
+Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`). Con los puertos ya cerrados en UFW, es además la vía de emergencia si algo rompe los subdominios.
+
+**Por qué un subdominio por herramienta y no `tools.frodosoft.com.ar/<herramienta>/`:** Portainer no soporta servirse bajo un prefijo de ruta — asume estar en la raíz del dominio, así que sus assets y llamadas a la API salen apuntando a `/` y la interfaz queda rota. File Browser (`--baseurl`) y CloudBeaver (`rootURI`) sí lo soportan, pero reconfigurarlos para ahorrar dos registros DNS, con Portainer quedando afuera igual, no compensa. Si se quiere una única puerta de entrada, la forma barata es una página en `tools.frodosoft.com.ar` con los tres links.
 
 ## 6. Seguridad y exposición actual
 
-- SSH escucha en el puerto 22 (acceso remoto confirmado).
-- **UFW está activo** (corregido 17/08 — se creía inactivo). Reglas actuales: `22`, `80`, `443`, `8443`, `8081`, `8979` permitidos desde cualquier origen (IPv4 e IPv6). Los puertos internos de cada proyecto (3007, 3008, 3010, 3011, 4000, etc.) **no** tienen regla propia — no hace falta, porque están en `127.0.0.1` y UFW ni los ve.
-- Facturacion-Web y Kinetic (por path) se siguen publicando por HTTP simple en la IP pública; Kinetic y Vet-Admin ya tienen HTTPS real de cara al usuario vía sus subdominios en Cloudflare (ver sección 4).
+- SSH escucha en el puerto 22 (acceso remoto confirmado). **Pendiente endurecerlo** — ver [`seguridad.md`](seguridad.md) sección 3.
+- **UFW está activo** (corregido 17/08 — se creía inactivo). Reglas tras el cierre del 31/08: `22`, `80`, `443`. Los puertos `8443`/`8081`/`8979` de las herramientas admin **se cerraron** al pasar a subdominios (ver sección 5). Los puertos internos de cada proyecto (3007, 3008, 3010, 3011, 3020, 4000, etc.) **no** tienen regla propia — no hace falta, porque están en `127.0.0.1` y UFW ni los ve.
+- Las tres apps se sirven **solo por HTTPS**, con HSTS activo, y el tramo Cloudflare→VPS también va cifrado (Full strict). Ya no hay ninguna vía HTTP plana hacia una app: el catch-all devuelve `444`.
 - Los puertos internos de cada proyecto deben quedar vinculados a loopback (`127.0.0.1`), nunca expuestos directamente a Internet.
 - Los secretos (`JWT_SECRET`, credenciales de base de datos, tokens, etc.) deben mantenerse en archivos `.env` en el servidor y **nunca** incluirse en documentación compartida ni en repositorios.
 
 ## 7. Pendientes generales del VPS
 
-- Subdominio + HTTPS para Facturacion-Web (`app.frodosoft.com.ar`) — ver `../proyectos/facturacion-web-pendientes.md`.
-- HTTPS para las herramientas admin (`admin-tools`, hoy HTTP plano + Basic Auth) — ver sección 5.
-- Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban, etc.).
-- 🔴 **HTTPS para las herramientas admin** (Portainer/File Browser/CloudBeaver, hoy HTTP plano + Basic Auth en claro) — es el riesgo abierto más grande, ver [`seguridad.md`](seguridad.md) sección 2.
+- Endurecer acceso SSH (autenticación por clave, deshabilitar password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.
+- Proxyar `frodosoft.com.ar` y `www` en Cloudflare (hoy DNS only, exponen la IP real) y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.
+- Poner Cloudflare Access delante de las herramientas admin (hoy Basic Auth sobre HTTPS, que ya es aceptable) — ver [`seguridad.md`](seguridad.md) sección 2.3.
 - Endurecer SSH (clave, sin password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.
 - Ocultar la IP real y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.
 - Prueba de restore real desde un backup (nunca se hizo) — ver [`backups.md`](backups.md) sección 12.
