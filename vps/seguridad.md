@@ -361,13 +361,20 @@ chmod 600 /root/.ssh/authorized_keys
 
 ### 3.4 Probar la clave SIN cerrar la sesión actual
 
-Este es **el paso que no se saltea**. Dejá abierta la sesión SSH que ya tenés y abrí una **segunda ventana**:
+Este es **el paso que no se saltea**. Dejá abierta la sesión SSH que ya tenés y abrí una **segunda ventana**.
+
+La prueba definitiva es forzar al cliente a usar **solo** clave, que es justo lo que el servidor va a exigir después. Simula el estado final sin haber cambiado nada en el servidor:
 
 ```powershell
-ssh root@179.198.127.11
+ssh -o PreferredAuthentications=publickey -o PasswordAuthentication=no root@179.198.127.11
 ```
 
-Tiene que entrar **sin pedirte la contraseña del servidor** (te puede pedir la passphrase de tu clave, que es otra cosa). Si te pide la contraseña de root, la clave no está funcionando: **no sigas**, revisá permisos y contenido de `authorized_keys`.
+- **Entra** → la autenticación por clave funciona. El endurecimiento no va a cambiar nada en el día a día; se puede aplicar tranquilo.
+- **`Permission denied (publickey)`** → hoy estás entrando por contraseña. **No sigas**: revisá el contenido de `/root/.ssh/authorized_keys` y los permisos (`700` la carpeta, `600` el archivo).
+
+Es mejor prueba que mirar si pide contraseña, porque una clave *con passphrase* muestra un prompt parecido y se presta a confusión.
+
+💡 Que haya claves en `authorized_keys` **no prueba** que se estén usando: pueden convivir con la autenticación por contraseña habilitada, sin efecto. Por eso la prueba es intentar conectarse, no leer el archivo.
 
 ### 3.5 Aplicar el endurecimiento
 
