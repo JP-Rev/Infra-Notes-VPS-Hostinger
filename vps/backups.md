@@ -374,6 +374,48 @@ rclone tree backup-cifrado:storage/actual
 
 > **¿Y si quisiera ver nombres legibles en la web de OneDrive?** Habría que poner `filename_encryption: off` en el remote crypt: el contenido seguiría cifrado, pero los nombres no. No conviene — las rutas por sí solas revelan a Microsoft los nombres de los clientes, los CUITs de las empresas y la estructura de los datos de pacientes. La contrapartida de tener que usar rclone para explorar es barata.
 
+## 9b. Verificar que el backup sirve (sin restaurar)
+
+`backup-databases.sh` ya corre `integrity_check` sobre cada copia, pero eso solo dice que **el archivo no está corrupto** — no que su contenido sea el que corresponde. Un backup puede estar perfectamente sano y aun así ser inútil: de un cliente que se dejó de respaldar, de una base vacía, o de hace tres semanas.
+
+[`scripts/backup-verificar.sh`](scripts/backup-verificar.sh) cubre ese hueco. **Solo lee**: no toca producción ni los backups.
+
+```bash
+/srv/scripts/backup-verificar.sh                  # todos los clientes de Kinetic
+/srv/scripts/backup-verificar.sh VanesaRodriguez  # uno solo
+APP=frodosoft /srv/scripts/backup-verificar.sh    # Facturacion-Web
+```
+
+Para cada cliente: descomprime la copia más reciente a un temporal, le corre `integrity_check`, valida el hash contra `MANIFEST.sha256`, **compara la cantidad de filas de cada tabla contra la base viva**, y compara los archivos de `uploads/` contra `/srv/backups/storage`. Sale con código 1 si encuentra algo mal, así que sirve para cron.
+
+### Cómo leer la comparación de filas
+
+La salida es una tabla por cliente:
+
+```
+  TABLA                      BACKUP    EN VIVO   ESTADO
+  ----------------------------------------------------------------
+  Patient                       426        429   +3 desde el backup
+  Session                        50         50   =
+```
+
+**Que el backup tenga menos filas que la base viva es lo normal y esperado**, no un problema: el backup es una foto de la madrugada y la app siguió trabajando. Lo que importa es que la diferencia sea coherente con el tiempo transcurrido.
+
+Lo que sí hay que mirar:
+
+| Señal | Qué significa |
+|---|---|
+| `FALLA no hay backup para este cliente` | Ese consultorio **no se está respaldando**. Lo más grave que puede reportar. |
+| `el backup tiene N MAS` | Se borraron filas en producción, o se está comparando contra el cliente equivocado. Investigar. |
+| `integrity_check` / `.gz corrupto` | La copia no sirve. El backup de hoy hay que rehacerlo. |
+| El hash no coincide con el manifiesto | El archivo se alteró o quedó incompleto después de generarse. |
+| Faltan archivos de `uploads/` | La base estaría a salvo pero **los documentos de pacientes no**. |
+| Backup de más de 48h | El cron dejó de correr. |
+
+Las tablas se leen del propio backup en vez de estar escritas a mano en el script, así un cambio de schema no lo deja verificando tablas que ya no existen sin avisar.
+
+⚠️ **Esto no reemplaza probar un restore.** Verifica que el backup está, es coherente y no está corrupto — que es lo que se puede chequear a diario sin tocar nada. La prueba definitiva sigue siendo restaurar en una copia y levantar la app: ver sección 9.
+
 ## 10. La máquina entera: snapshots de Hostinger
 
 Los tres scripts cubren **los datos y la configuración**, que es lo que no se puede reconstruir. No cubren el sistema operativo, y a propósito.
