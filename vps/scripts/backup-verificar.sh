@@ -21,6 +21,12 @@ set -Eeuo pipefail
 STORAGE_ROOT="${STORAGE_ROOT:-/srv/storage}"
 BACKUP_ROOT="${BACKUP_ROOT:-/srv/backups}"
 APP="${APP:-kinetic}"
+
+# OJO: backup-storage.sh NO espeja en la raiz del destino, sino en
+# "<LOCAL_DEST>/actual" (los borrados van a "<LOCAL_DEST>/archivo/<fecha>").
+# Apuntar a la raiz hace que este script reporte "no hay copia de los archivos
+# subidos" cuando en realidad si la hay -- paso el 10/09.
+STORAGE_MIRROR="${STORAGE_MIRROR:-$BACKUP_ROOT/storage/actual}"
 ONLY_SLUG="${1:-}"
 
 TMP_DIR="$(mktemp -d)"
@@ -150,11 +156,16 @@ verificar_cliente() {
 
     # 5. Archivos subidos (documentos y estudios de pacientes)
     local live_up="$STORAGE_ROOT/$APP/$slug/uploads"
-    local bk_up="$BACKUP_ROOT/storage/$APP/$slug/uploads"
+    local bk_up="$STORAGE_MIRROR/$APP/$slug/uploads"
     if [[ -d "$live_up" ]]; then
         local n_live_f n_bk_f
         n_live_f="$(find "$live_up" -type f 2>/dev/null | wc -l)"
-        if [[ -d "$bk_up" ]]; then
+        if [[ ! -d "$STORAGE_MIRROR" ]]; then
+            # Distinto de "falta este cliente": no hay espejo local para NADIE.
+            warn "no existe el espejo local de archivos ($STORAGE_MIRROR)"
+            info "backup-storage.sh puede estar con LOCAL_DEST=\"\" (solo copia externa):"
+            info "en ese caso verificar con: rclone ls backup-cifrado:storage/actual"
+        elif [[ -d "$bk_up" ]]; then
             n_bk_f="$(find "$bk_up" -type f 2>/dev/null | wc -l)"
             if (( n_bk_f == n_live_f )); then
                 ok "archivos subidos: $n_bk_f de $n_live_f"
@@ -164,6 +175,8 @@ verificar_cliente() {
             else
                 ok "archivos subidos: $n_bk_f respaldados de $n_live_f (el backup conserva borrados)"
             fi
+        elif (( n_live_f == 0 )); then
+            ok "archivos subidos: no hay ninguno todavia"
         else
             err "no hay copia de los archivos subidos de este cliente ($bk_up)"
             info "la base estaria respaldada pero los documentos de pacientes NO"
