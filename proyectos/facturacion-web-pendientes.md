@@ -2,7 +2,13 @@
 
 Lista de tareas pendientes de infraestructura para Facturacion-Web, con el detalle necesario para no depender de memoria. Complementa [`facturacion-web.md`](facturacion-web.md).
 
-## 1. Configurar el dominio www.frodosoft.com.ar
+## 1. Configurar el dominio www.frodosoft.com.ar — RESUELTO, pero no así
+
+> **Resuelto en septiembre de 2026, con otro esquema.** El dominio está en
+> Cloudflare y el HTTPS lo termina Cloudflare, con un certificado de origen
+> wildcard en el VPS: **no se usó certbot ni Let's Encrypt**. Ver
+> [`../vps/https.md`](../vps/https.md). Lo que sigue se conserva como registro
+> del plan original.
 
 Objetivo final: `https://www.frodosoft.com.ar` sirviendo Facturacion-Web, con rutas por cliente (`/cliente1`, `/cliente2`, ...) según la arquitectura multiempresa descrita en `facturacion-web.md` (sección 13).
 
@@ -73,8 +79,8 @@ CloudBeaver (ver [`facturacion-web-cloudbeaver/docker-compose.yml`](facturacion-
 
 | Pendiente | Estado |
 |---|---|
-| DNS + dominio www.frodosoft.com.ar | No iniciado |
-| HTTPS (certbot) | No iniciado — depende del dominio |
+| DNS + dominio www.frodosoft.com.ar | Hecho (Cloudflare) |
+| HTTPS | Hecho, pero con certificado de origen de Cloudflare y no con certbot — ver [`../vps/https.md`](../vps/https.md) |
 | Slug + aislamiento backend multiempresa | No iniciado — trabajo de código en `Facturacion-Web` |
 | Cron de backups (DB + servidor) | No iniciado — se define más adelante |
-| Exponer Portainer/File Browser/CloudBeaver vía Nginx | En espera de dominio + HTTPS; por ahora solo túnel SSH |
+| Exponer Portainer/File Browser/CloudBeaver vía Nginx | Hay sitios `admin-*` en `sites-enabled` — revisar qué autenticación tienen |
