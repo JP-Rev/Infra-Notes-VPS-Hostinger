@@ -2,6 +2,19 @@
 
 Documento de trabajo. Se va completando por pasos; cada uno es independiente y verificable por separado.
 
+## Estado al 11/09/2026
+
+| Paso | Estado |
+|---|---|
+| 1. HTTPS de punta a punta (Cloudflare → origen) | ✅ **Hecho y verificado** — Full (strict), HSTS activo, catch-all cerrado |
+| 2. Herramientas admin por subdominio | ✅ **Hecho y verificado** — sitio viejo retirado, puertos cerrados en UFW, contraseña rotada |
+| 3. SSH y fail2ban | 📝 Configs escritos y validados — **sin desplegar** |
+| 4. Ocultar la IP real | ⬜ Sin empezar |
+
+**Los pasos 1 y 2 están cerrados.** UFW quedó con `22`, `80` y `443` únicamente (verificado el 11/09), el sitio `admin-tools` retirado y nada escuchando en `8443`/`8081`/`8979`.
+
+Lo que sigue —SSH y ocultar la IP— **no es urgente**: son endurecimientos sobre una base que ya está sana, no agujeros abiertos.
+
 ## 0. Punto de partida: qué había y qué faltaba
 
 **Las apps ya servían HTTPS a los usuarios** — `app.frodosoft.com.ar`, `kinetic.` y `vetadmin.` tienen certificado válido de Cloudflare desde el 17/08. Lo que faltaba era el otro tramo:
@@ -110,7 +123,16 @@ Y en **SSL/TLS → Edge Certificates**, activar:
 
 - **Always Use HTTPS** — redirige HTTP a HTTPS en el borde, antes de llegar al VPS.
 - **Minimum TLS Version: 1.2**
-- **HSTS (Strict Transport Security)** — activarlo *después* de confirmar que todo anda por HTTPS. Le dice al navegador que no vuelva a intentar HTTP nunca más para este dominio, y eso **no se puede deshacer rápido** si algo queda roto: los navegadores recuerdan la cabecera por el tiempo que diga `max-age`.
+- **HSTS (Strict Transport Security)** — ✅ **activado el 31/08**. Le dice al navegador que no vuelva a intentar HTTP nunca más para este dominio, y eso **no se puede deshacer rápido** si algo queda roto: los navegadores recuerdan la cabecera por el tiempo que diga `max-age`. Por eso se activó al final, con todo lo demás ya funcionando.
+
+Decisiones tomadas en el panel de HSTS, y por qué:
+
+| Opción | Elegido | Motivo |
+|---|---|---|
+| Max Age | el mínimo | Si algo queda mal, el daño dura lo que diga el `max-age` y no se arregla desde Cloudflare: cada navegador que ya visitó el sitio mantiene la regla vieja hasta que expire. Subirlo a 6 meses o 1 año una vez que esté rodado. |
+| `includeSubDomains` | ❌ No | Aplicaría a subdominios que todavía no existen. Si durante un trabajo futuro alguno queda a medias en HTTP, se vuelve inaccesible desde tu propio navegador. Reevaluar cuando el esquema esté estable. |
+| Preload | ❌ No | No es un ajuste de Cloudflare: es pedir entrar a una lista compilada dentro del código de los navegadores. Salir lleva meses y depende del ciclo de releases de Chrome, Firefox y Safari. **No hay botón de deshacer.** |
+| No-Sniff | ✅ Sí | Inofensivo; Nginx ya la manda y duplicarla no rompe nada. |
 
 ### 1.7 Verificar de punta a punta
 

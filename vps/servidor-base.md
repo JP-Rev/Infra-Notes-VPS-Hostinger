@@ -62,7 +62,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `admin-tools-index` | `/etc/nginx/sites-available/admin-tools-index` | Página índice con los links a las tres herramientas (`tools.frodosoft.com.ar`) — ver sección 5 |
 | `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Sitio por defecto (`server_name _;`). **Devuelve `444`**: ya no sirve ninguna app por IP pelada |
 
-Retirados: el sitio `admin-tools` (reemplazado por los tres `admin-*` de arriba, 31/08) y las rutas legacy `/kinetic/<slug>/` que vivían dentro de `facturacion-web` (17/08).
+Retiradas las rutas legacy `/kinetic/<slug>/` que vivían dentro de `facturacion-web` (17/08). El sitio `admin-tools` quedó reemplazado por los tres `admin-*` de arriba y **ya está retirado** (verificado el 11/09: no figura en `sites-enabled` y no hay nada escuchando en 8443/8081/8979).
 
 **DNS y SSL/TLS de Cloudflare (actualizado 31/08):** todos los subdominios son CNAME a `frodosoft.com.ar`, **proxied** (nube naranja).
 
@@ -82,20 +82,20 @@ Portainer, File Browser y CloudBeaver se exponen **por subdominio con HTTPS vía
 
 Sitios de Nginx: [`../nginx/admin-portainer.conf`](../nginx/admin-portainer.conf), [`admin-filebrowser.conf`](../nginx/admin-filebrowser.conf), [`admin-cloudbeaver.conf`](../nginx/admin-cloudbeaver.conf), más [`admin-tools-index.conf`](../nginx/admin-tools-index.conf) que sirve `tools.frodosoft.com.ar`, una página con los tres links (única puerta que recordar). Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (nunca commitear ese archivo).
 
-**Esquema anterior, ya retirado:** los puertos `8443`/`8081`/`8979` servían HTTP plano, con la contraseña de Basic Auth viajando en texto claro en cada request, y sin pasar por Cloudflare. Como Portainer equivale a root en la máquina y File Browser ve las claves privadas, era el riesgo más grande del VPS. Esos puertos están cerrados en UFW y la contraseña vieja se rotó por comprometida. Detalle y runbook: [`seguridad.md`](seguridad.md) sección 2.
+**Esquema anterior, ya retirado:** los puertos `8443`/`8081`/`8979` servían HTTP plano, con la contraseña de Basic Auth viajando en texto claro en cada request, y sin pasar por Cloudflare. Como Portainer equivale a root en la máquina y File Browser ve las claves privadas, era el riesgo más grande del VPS. Cerrado por completo el 11/09 (verificado): sitio viejo retirado, nada escuchando en esos puertos, reglas borradas de UFW y contraseña rotada. Detalle y runbook: [`seguridad.md`](seguridad.md) sección 2.
 
 💡 Mejora recomendada, todavía no aplicada: **Cloudflare Access** delante de estos tres subdominios (gratis hasta 50 usuarios). Autentica en el borde, así una request no autenticada nunca llega al VPS — ver `seguridad.md` sección 2.3.
 
 ⚠️ File Browser tiene acceso a todo `/srv`, incluyendo certificados, claves privadas (`.pem`) y storage de clientes. Cambiar la contraseña por defecto de File Browser (`admin`/`admin`, la de su propio login interno, distinta de la Basic Auth de Nginx) en el primer uso si no se hizo ya.
 
-Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`). Con los puertos ya cerrados en UFW, es además la vía de emergencia si algo rompe los subdominios.
+Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`). Es la vía de emergencia si algo rompe los subdominios — funciona aunque UFW tenga los puertos cerrados, porque el túnel viaja dentro de la conexión SSH.
 
 **Por qué un subdominio por herramienta y no `tools.frodosoft.com.ar/<herramienta>/`:** Portainer no soporta servirse bajo un prefijo de ruta — asume estar en la raíz del dominio, así que sus assets y llamadas a la API salen apuntando a `/` y la interfaz queda rota. File Browser (`--baseurl`) y CloudBeaver (`rootURI`) sí lo soportan, pero reconfigurarlos para ahorrar dos registros DNS, con Portainer quedando afuera igual, no compensa. Si se quiere una única puerta de entrada, la forma barata es una página en `tools.frodosoft.com.ar` con los tres links.
 
 ## 6. Seguridad y exposición actual
 
 - SSH escucha en el puerto 22 (acceso remoto confirmado). **Pendiente endurecerlo** — ver [`seguridad.md`](seguridad.md) sección 3.
-- **UFW está activo** (corregido 17/08 — se creía inactivo). Reglas tras el cierre del 31/08: `22`, `80`, `443`. Los puertos `8443`/`8081`/`8979` de las herramientas admin **se cerraron** al pasar a subdominios (ver sección 5). Los puertos internos de cada proyecto (3007, 3008, 3010, 3011, 3020, 4000, etc.) **no** tienen regla propia — no hace falta, porque están en `127.0.0.1` y UFW ni los ve.
+- **UFW está activo**. Reglas al 11/09, verificadas: **solo `22`, `80` y `443`** (IPv4 e IPv6). Los puertos `8443`/`8081`/`8979` de las herramientas admin se borraron al pasar a subdominios. Los puertos internos de cada proyecto (3007, 3008, 3010, 3011, 3020, 4000, etc.) **no** tienen regla propia — no hace falta, porque están en `127.0.0.1` y UFW ni los ve.
 - Las tres apps se sirven **solo por HTTPS**, con HSTS activo, y el tramo Cloudflare→VPS también va cifrado (Full strict). Ya no hay ninguna vía HTTP plana hacia una app: el catch-all devuelve `444`.
 - Los puertos internos de cada proyecto deben quedar vinculados a loopback (`127.0.0.1`), nunca expuestos directamente a Internet.
 - Los secretos (`JWT_SECRET`, credenciales de base de datos, tokens, etc.) deben mantenerse en archivos `.env` en el servidor y **nunca** incluirse en documentación compartida ni en repositorios.
