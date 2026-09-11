@@ -43,7 +43,28 @@ Las bases comprimen muchísimo (la más grande, Kinetic/VanesaRodriguez, ocupa 3
 | Facturacion-Web | `/srv/storage/frodosoft/<CUIT>_<Nombre>/database/facturacion.db` | Una por empresa (hoy: Vanesa Rodriguez, GreenBox) |
 | Vet-Admin | ⚠️ Volumen Docker nombrado `vet-admin_sqlite_data`, **no** en `/srv/storage` | Una (instancia única todavía) |
 
-**Las bases se descubren solas**, no están listadas a mano en el script: busca cualquier `*.db` bajo `/srv/storage/*/*/database/`. Así, cuando se da de alta un cliente nuevo (que es algo que pasa seguido), entra al backup automáticamente sin que nadie se acuerde de editar nada. Verificado: al crear una empresa nueva de prueba, apareció en la corrida siguiente sin tocar el script.
+**Las bases se descubren solas**, no están listadas a mano en el script: busca **cualquier `*.db` bajo `/srv/storage`**, a cualquier profundidad. Así, cuando se da de alta un cliente nuevo (que es algo que pasa seguido), entra al backup automáticamente sin que nadie se acuerde de editar nada. Verificado: al crear una empresa nueva de prueba, apareció en la corrida siguiente sin tocar el script.
+
+### 🔴 Agujero corregido el 11/09: bases fuera de una carpeta `database/`
+
+El script **exigía antes** que la base estuviera dentro de una carpeta `database/` (`-path '*/database/*'`). Eso dejaba un hueco entre los dos scripts:
+
+- `backup-databases.sh` ignoraba cualquier `.db` que no estuviera en `database/`.
+- `backup-storage.sh` excluye **todos** los `*.db` a propósito, para no copiar bases en crudo mientras la app escribe.
+
+Resultado: **una base suelta en cualquier otro lado no la respaldaba nadie, y nada avisaba.**
+
+Lo destapó un caso real: la app Monitoreos guardaba un `backup-antes-de-emails.db` en la raíz de su carpeta de storage, invisible para los dos scripts durante semanas.
+
+Ahora se buscan todas las bases bajo `/srv/storage` sin importar la profundidad. La etiqueta sale de la ruta relativa sacando el componente `database`, así que **las etiquetas de las bases existentes no cambiaron**:
+
+| Ruta | Etiqueta |
+|---|---|
+| `kinetic/VanesaRodriguez/database/kinetic.db` | `kinetic__VanesaRodriguez__kinetic` (igual que antes) |
+| `monitoreos-rivara/database/monitoreos.db` | `monitoreos-rivara__monitoreos` |
+| `monitoreos-rivara/backup-antes-de-emails.db` | `monitoreos-rivara__backup-antes-de-emails` |
+
+⚠️ **La convención no cambia:** las bases van en `<proyecto>/database/`. El fix es una red de seguridad, no una licencia para dejar bases sueltas por ahí.
 
 Vet-Admin es la excepción y está listada explícitamente (variable `NAMED_VOLUME_DBS`) porque su base todavía vive en un volumen Docker en vez de un bind mount — ver pendiente en la sección 9.
 

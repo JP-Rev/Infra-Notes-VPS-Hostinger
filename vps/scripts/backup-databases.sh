@@ -83,13 +83,24 @@ found_any=0
 while IFS= read -r db; do
     found_any=1
     # /srv/storage/<app>/<slug>/database/<archivo>.db  ->  <app>__<slug>__<archivo>
+    # La etiqueta sale de la ruta relativa, sacando el componente "database"
+    # (que no aporta) y uniendo el resto con "__":
+    #   kinetic/VanesaRodriguez/database/kinetic.db -> kinetic__VanesaRodriguez__kinetic
+    #   monitoreos-rivara/database/monitoreos.db    -> monitoreos-rivara__monitoreos
+    #   monitoreos-rivara/backup-viejo.db           -> monitoreos-rivara__backup-viejo
+    # Asi funciona con cualquier profundidad, no solo con la de tres niveles
+    # que usan kinetic y frodosoft.
     rel="${db#"$STORAGE_ROOT"/}"
-    app="${rel%%/*}"
-    rest="${rel#*/}"
-    slug="${rest%%/*}"
-    file="$(basename "$db" .db)"
-    backup_db "${app}__${slug}__${file}" "$db"
-done < <(find "$STORAGE_ROOT" -type f -name '*.db' -path '*/database/*' 2>/dev/null | sort)
+    rel="${rel%.db}"
+    etiqueta="$(printf '%s' "$rel" | sed 's|/database/|/|g; s|/|__|g')"
+    backup_db "$etiqueta" "$db"
+    # Se buscan TODAS las bases bajo /srv/storage, no solo las que estan dentro
+    # de una carpeta "database/". Antes se exigia -path '*/database/*', y una
+    # base suelta en otro lado no la respaldaba NADIE: este script la ignoraba
+    # por la ruta, y backup-storage.sh excluye los *.db a proposito para no
+    # copiar bases en crudo. Caso real: monitoreos-rivara guardaba un
+    # backup-antes-de-emails.db en la raiz de su carpeta, invisible para los dos.
+done < <(find "$STORAGE_ROOT" -type f -name '*.db' 2>/dev/null | sort)
 
 [[ "$found_any" -eq 1 ]] || log "AVISO: no se encontro ninguna base bajo $STORAGE_ROOT"
 

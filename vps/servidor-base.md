@@ -55,6 +55,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `app-frodosoft` | `/etc/nginx/sites-available/app-frodosoft` | Facturacion-Web, una ruta por empresa (`app.frodosoft.com.ar/<Empresa>/`) — ver `../proyectos/facturacion-web.md` |
 | `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic, una ruta por cliente (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
 | `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
+| `monitoreos-frodosoft` | `/etc/nginx/sites-available/monitoreos-frodosoft` | Monitoreos (`monitoreos.frodosoft.com.ar/`) — ver `../proyectos/monitoreos.md` |
 | `admin-portainer` | `/etc/nginx/sites-available/admin-portainer` | Portainer (`portainer.frodosoft.com.ar`) — ver sección 5 |
 | `admin-filebrowser` | `/etc/nginx/sites-available/admin-filebrowser` | File Browser (`files.frodosoft.com.ar`) — ver sección 5 |
 | `admin-cloudbeaver` | `/etc/nginx/sites-available/admin-cloudbeaver` | CloudBeaver (`db.frodosoft.com.ar`) — ver sección 5 |
