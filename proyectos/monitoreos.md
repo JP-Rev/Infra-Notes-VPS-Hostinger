@@ -1,6 +1,6 @@
 # Monitoreos — Infraestructura conocida
 
-Relevado el 11 de septiembre de 2026, a partir del sitio de Nginx y de `docker ps` del VPS. Se incorporó al inventario un tiempo después de haberse desplegado, así que **hay huecos marcados como "a confirmar"** — completarlos cuando haya acceso al repo de la app.
+Relevado el 11 de septiembre de 2026, a partir del sitio de Nginx y de `docker ps` del VPS. Se incorporó al inventario un tiempo después de haberse desplegado, así que queda algún hueco marcado como "a confirmar".
 
 > Ver también [`../vps/servidor-base.md`](../vps/servidor-base.md) para datos generales del VPS.
 
@@ -16,7 +16,7 @@ App de cliente (mismo nivel que Kinetic o Vet-Admin, **no** es una herramienta d
 |---|---|
 | Ruta del proyecto en el VPS | `/srv/docker/monitoreos-rivara` |
 | Storage persistente | `/srv/storage/monitoreos-rivara/` |
-| Repositorio Git | ⚠️ **A confirmar** — no está en la organización relevada |
+| Repositorio Git | [`JP-Rev/Frodosoft-Monitoreos`](https://github.com/JP-Rev/Frodosoft-Monitoreos) |
 | Acceso público | `https://monitoreos.frodosoft.com.ar/` |
 
 ## 3. Contenedor
@@ -27,7 +27,9 @@ App de cliente (mismo nivel que Kinetic o Vet-Admin, **no** es una herramienta d
 
 **Un solo contenedor**, a diferencia del resto de las apps del VPS: el mismo Express sirve el frontend **y** las rutas `/api`. Por eso el sitio de Nginx no necesita rutear `/api/` por separado — va todo al mismo `proxy_pass`.
 
-⚠️ La imagen es `:local`, o sea **construida en el propio VPS**, no traída de un registry. Eso significa que para reconstruirla hace falta el código fuente presente en el servidor: si se pierde el VPS y el repo no está en otro lado, la imagen no se puede regenerar. Es el hueco más importante de este proyecto.
+La imagen es `:local`, o sea **construida en el propio VPS** con `docker compose up -d --build`, no traída de un registry. Eso está bien porque el código vive en GitHub (`JP-Rev/Frodosoft-Monitoreos`): si se pierde el VPS, se clona el repo y se reconstruye.
+
+⚠️ Lo que **no** está en el repo son los datos (`/srv/storage/monitoreos-rivara/`) ni el `.env` si lo hubiera — eso lo cubren los backups, ver sección 6.
 
 ## 4. Storage
 
@@ -71,18 +73,33 @@ Corregido en `backup-databases.sh`: ahora busca **todas** las bases bajo `/srv/s
 
 ⚠️ **Convención igual:** las bases nuevas van en `<proyecto>/database/`. El fix es una red de seguridad, no una licencia para dejar bases sueltas.
 
+## 6b. Actualizar la app
+
+```bash
+cd /srv/docker/monitoreos-rivara
+git pull origin main
+docker compose up -d --build
+```
+
+Después conviene confirmar que levantó, porque un build que rompe el arranque deja el contenedor reiniciándose sin que nada avise (le pasó a Facturacion-Web en agosto con `prisma db push`):
+
+```bash
+docker compose ps
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3021/
+```
+
 ## 7. Diferencias con el resto de las apps del VPS
 
 | | Kinetic / Vet-Admin / Facturacion-Web | Monitoreos |
 |---|---|---|
 | Contenedores | `client` + `server` separados | **uno solo** (Express sirve todo) |
 | Multiempresa | Kinetic y Facturacion-Web: sí, por cliente | No, instancia única |
-| Imagen | Construida desde el repo | `:local`, construida en el VPS |
+| Imagen | Construida en el VPS desde el repo clonado | igual (`:local`) |
 | Subida de archivos | 50M | 100M (fotos) |
 
 ## 8. Pendientes
 
-- [ ] **Confirmar dónde está el repositorio Git de la app.** Es lo más urgente: la imagen es `:local`, así que sin el código no se puede reconstruir el contenedor si se pierde el VPS.
+- [x] ~~Confirmar dónde está el repositorio Git~~ — `JP-Rev/Frodosoft-Monitoreos` (11/09).
 - [ ] Confirmar qué monitorea y de qué cliente es, para completar la sección 1.
 - [ ] Revisar si `backup-antes-de-emails.db` sigue haciendo falta. Si fue un respaldo puntual de una migración ya terminada, conviene borrarlo o moverlo fuera de `/srv/storage/` — ocupa lugar en cada backup diario sin aportar.
 - [ ] Si alguna vez pasa a multiempresa: `name:` explícito en cada `docker-compose.yml` por cliente, ver [`../plan-multiempresa-y-backups.md`](../plan-multiempresa-y-backups.md) sección 0b.
