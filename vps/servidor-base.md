@@ -70,6 +70,71 @@ Retiradas las rutas legacy `/kinetic/<slug>/` que vivían dentro de `facturacion
 
 `frodosoft.com.ar` y `www.frodosoft.com.ar` siguen sin proxy (DNS only), lo que expone la IP real del VPS — pendiente, ver [`seguridad.md`](seguridad.md) sección 4. Desde que el catch-all devuelve `444`, esos dos nombres **ya no sirven contenido**.
 
+### Alta de un subdominio nuevo
+
+El certificado de origen es **wildcard** (`frodosoft.com.ar` y
+`*.frodosoft.com.ar`), así que un subdominio nuevo **no necesita emitir ni
+copiar ningún certificado**: alcanza con el DNS y el sitio de Nginx.
+
+1. En Cloudflare, `CNAME` del subdominio a `frodosoft.com.ar`, **proxied**
+   (nube naranja).
+2. Verificar que resuelve por Cloudflare y no por el VPS:
+   `dig +short <sub>.frodosoft.com.ar` tiene que devolver IPs de Cloudflare
+   (104.x / 172.6x), **no** `179.198.127.11`. Con la nube gris el navegador
+   llega directo al origen y el certificado Origin no lo valida nadie: el
+   sitio sale con advertencia.
+3. Copiar el molde de abajo a `/etc/nginx/sites-available/<nombre>`, enlazarlo
+   en `sites-enabled/`, y `nginx -t && systemctl reload nginx`.
+4. Comprobar: `curl -sI https://<sub>.frodosoft.com.ar` → `200`, y
+   `curl -sI http://<sub>.frodosoft.com.ar` → `301`.
+
+🔴 **`nginx -t` antes del reload, siempre.** Nginx es el proxy único del VPS:
+un error de sintaxis en un sitio nuevo impide recargar y se lleva puestas
+**todas** las apps, no solo la que se estaba dando de alta.
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name SUBDOMINIO.frodosoft.com.ar;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    # "listen ... ssl http2" y no "http2 on;": nginx 1.24 en este VPS.
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name SUBDOMINIO.frodosoft.com.ar;
+
+    include snippets/ssl-origen.conf;
+
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass http://127.0.0.1:PUERTO;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout    300s;
+        proxy_read_timeout    300s;
+    }
+}
+```
+
+El `include snippets/ssl-origen.conf` trae las rutas del certificado,
+`ssl_protocols TLSv1.2 TLSv1.3`, los ciphers, la caché de sesión y las
+cabeceras de seguridad (HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
+`Referrer-Policy`) — por eso ningún sitio repite esa configuración.
+
+`client_max_body_size` se ajusta por app según lo que suba; Monitoreos usa
+100M por las fotos. ⚠️ **Cloudflare corta en 100 MB** en el plan gratuito, así
+que ese es el techo real aunque Nginx permita más.
+
+PUERTO sale de la tabla de la sección 5 — elegir uno libre y **agregarlo ahí**.
+
 ## 5. Herramientas de administración
 
 Portainer, File Browser y CloudBeaver se exponen **por subdominio con HTTPS vía Cloudflare** (31/08), con Basic Auth como segunda capa además del login propio de cada herramienta:
@@ -107,6 +172,7 @@ JSON de Evolution.
 | 3010 | Kinetic — client |
 | 3011 | Kinetic — segunda instancia |
 | 3020 | Facturacion-Web — client (GreenBox) |
+| 3021 | Monitoreos |
 | 4000 | Facturacion-Web — server |
 | 8080 | File Browser |
 | 8081 | Evolution API (libre desde el 11/09, lo usaba el esquema admin retirado) |

@@ -1,6 +1,6 @@
 # SMTP Relay compartido (Mailgun) — para todas las apps del VPS
 
-Documento de referencia único para **cualquier app alojada en este VPS** (Facturacion-Web/Frodosoft, Kinetic, Vet-Admin, o una futura) que necesite mandar mail transaccional (recuperación de contraseña, notificaciones, etc.). Si estás en la sesión de Claude Code de una de esas apps y necesitás mandar un mail, **esto es lo que necesitás saber, no hace falta reinventar nada por app**.
+Documento de referencia único para **cualquier app alojada en este VPS** (Facturacion-Web/Frodosoft, Kinetic, Vet-Admin, Monitoreos, o una futura) que necesite mandar mail transaccional (recuperación de contraseña, notificaciones, etc.). Si estás en la sesión de Claude Code de una de esas apps y necesitás mandar un mail, **esto es lo que necesitás saber, no hace falta reinventar nada por app**.
 
 ## Qué es
 
@@ -71,19 +71,24 @@ No hace falta usuario/contraseña desde la app: el relay solo es alcanzable desd
 - El puerto del relay nunca se expone a Internet — solo accesible desde el propio VPS.
 - Si en algún momento hay que rotar la contraseña de Mailgun, se cambia en un solo lugar, no en 3 apps.
 
-## Estado (19/08/2026)
+## Estado (actualizado 16/09/2026)
 
 - [x] Dominio `mail.frodosoft.com.ar` verificado en Mailgun (registros DNS ya cargados en Cloudflare).
 - [x] Contenedor `mail` desplegado en el VPS y **probado con envío real** (confirmado por el usuario el 19/08).
-- [ ] Facturacion-Web: implementar recuperación de contraseña (endpoint de solicitud + reset, campo de token en `User`, pantalla de frontend, mailer apuntando a este relay). Se hace en la sesión de Claude Code de ese repo — este documento es la referencia de "cómo mandar el mail", no reemplaza el trabajo de código ahí.
-- [ ] Vet-Admin: mismo trabajo que Facturacion-Web (ya tiene auth real con `User.passwordHash`/JWT, le falta lo mismo: reset endpoints + frontend + mailer).
+- [x] Facturacion-Web: **hecho** (fecha sin confirmar acá). Es el modelo del que se calcó Vet-Admin el 13/09 — mismo diseño de recuperación, misma administración de usuarios y el mismo mailer con el logo inline por `cid:`.
+- [x] Vet-Admin: **hecho el 13/09**, calcado de Facturacion-Web. `POST /api/auth/forgot-password` manda el link y `POST /api/auth/reset-password` lo consume; las dos rutas van **antes** de `requireAuth`, justamente porque se usan cuando no se puede iniciar sesión. Cuatro detalles que conviene replicar:
+  - En la base queda **solo el sha256 del token** (`User.resetTokenHash`), no el token: ni con la base en la mano se puede fabricar un link. Vive 1 hora y es de un solo uso.
+  - `forgot-password` responde 200 exista o no el email, para no filtrar qué direcciones están registradas.
+  - El link llega como `?reset=<token>` **antes del hash** (`https://host/?reset=…#/`) porque el front usa HashRouter. Si la app usa HashRouter, un `#/reset?token=…` no le llega al servidor ni lo lee `window.location.search`.
+  - ⚠️ El usuario del seed (`admin@vetadmin.local`) no es un buzón real: a esa cuenta el link **no le llega**. Conviene que al menos un usuario tenga un mail de verdad antes de necesitar la recuperación.
+- [x] Monitoreos: **hecho**. Lo usa para el recordatorio semanal de lotes sin monitorear, no para recuperación de contraseña (ahí un admin restablece la contraseña a mano desde la propia app). Sin `SMTP_*` la app funciona igual y el aviso queda solo dentro de la aplicación — ver [`../proyectos/monitoreos.md`](../proyectos/monitoreos.md) sección 10.
 - [x] Kinetic: **hecho el 23/08**. Se migró de la contraseña única por consultorio (`APP_PASSWORD`) a usuarios reales (tabla `User` con bcrypt + JWT en cookie httpOnly), y se implementó la recuperación por mail contra este relay. Detalle en [`../proyectos/kinetic.md`](../proyectos/kinetic.md) sección 8b. Dos cosas a tener en cuenta al replicar:
   - El `server` de **cada cliente** tiene que estar en la red `mail_net` (Kinetic tiene un `docker-compose.yml` por consultorio, no uno solo).
   - Al desplegar no existe ningún usuario todavía: hay que crear el primero a mano con `docker compose exec server node server/scripts/createUser.js ...`, si no nadie puede entrar ni pedir recuperación.
 
 ## Checklist sugerida para implementar "recuperación de contraseña" en cada app
 
-Esto es una guía de forma, no una instrucción rígida — cada sesión de app la adapta a su propio schema/stack. Pensada para que Facturacion-Web y Vet-Admin (los dos casos que aplican hoy) no diverjan innecesariamente en el diseño:
+Esto es una guía de forma, no una instrucción rígida — cada sesión de app la adapta a su propio schema/stack. Las cuatro apps ya la tienen resuelta; queda como referencia para la próxima app que se sume, y para no diverger innecesariamente en el diseño:
 
 1. **Campos en `User`** (Prisma): `resetToken` (string, nullable) + `resetTokenExpiresAt` (datetime, nullable). No reusar el JWT de sesión como token de reset — son propósitos distintos (uno autentica, el otro autoriza un cambio de contraseña puntual).
 2. **`POST /api/auth/forgot-password`** (body: `email`): busca el `User`, si existe genera un token random (ej. `crypto.randomBytes(32).toString('hex')`), lo guarda con expiración corta (30–60 min), y manda el mail con un link tipo `https://<subdominio-de-la-app>/reset-password?token=...`. **Responder siempre 200 aunque el email no exista** (no revelar si un email está registrado — evita enumeración de usuarios).

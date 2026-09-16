@@ -32,7 +32,7 @@ Durante el cutover de Facturacion-Web al modelo Kinetic (17/08), `docker compose
 | **Facturacion-Web** | ⚠️ Parcial | Todos los emisores (`Emitter`) viven en **una sola SQLite compartida** (`facturacion-web_sqlite_data`) | Pasar a una DB por empresa, igual que Kinetic |
 | **Vet-Admin** | ❌ No, instancia única | Una sola SQLite (`vetadmin.db`), un solo stack Docker (`vetadmin_server`/`vetadmin_client`) | Multiempresa con DB por cliente, modelo Kinetic |
 
-**Convención de dominio decidida (17/08):** un subdominio por app en Cloudflare, proxied (HTTPS lo maneja Cloudflare, modo Flexible) — `kinetic.frodosoft.com.ar` (ya activo), `app.frodosoft.com.ar` (Facturacion-Web, pendiente), `vetadmin.frodosoft.com.ar` (Vet-Admin, pendiente) — y dentro de cada subdominio, una ruta `/<slug>` por cliente.
+**Convención de dominio decidida (17/08):** un subdominio por app en Cloudflare, proxied (HTTPS lo termina Cloudflare; el modo era Flexible cuando se decidió esto y pasó a **Full (strict)** el 31/08, ver [`vps/seguridad.md`](vps/seguridad.md) sección 1) — `kinetic.frodosoft.com.ar` (ya activo), `app.frodosoft.com.ar` (Facturacion-Web, pendiente), `vetadmin.frodosoft.com.ar` (Vet-Admin, pendiente) — y dentro de cada subdominio, una ruta `/<slug>` por cliente.
 
 ## 2. Facturacion-Web → split de base de datos
 
@@ -264,7 +264,7 @@ Checklist actualizado:
 - [x] Confirmar que Nginx es el único que escucha :80 — sí (antes se creía que faltaba instalar, era un falso negativo de `nginx -v 2>/dev/null`).
 - [x] Portainer/File Browser/CloudBeaver: resuelto con puertos dedicados + Basic Auth (no túnel SSH) — falta HTTPS, ver `../vps/servidor-base.md` sección 5.
 - [x] Subdominio `kinetic.frodosoft.com.ar` — activo y probado (`/Prueba/`, `/VanesaRodriguez/`).
-- [x] Subdominio `vetadmin.frodosoft.com.ar` — activo y probado. Requirió cambiar el modo SSL/TLS de Cloudflare de "Full" a "Flexible" (con "Full" tira 522, porque el VPS no tiene nada escuchando HTTPS en :443).
+- [x] Subdominio `vetadmin.frodosoft.com.ar` — activo y probado. Requirió cambiar el modo SSL/TLS de Cloudflare de "Full" a "Flexible" (con "Full" tiraba 522, porque el VPS no tenía nada escuchando HTTPS en :443). **Superado el 31/08**: Nginx ya escucha en :443 con certificado Origin y Cloudflare volvió a Full (strict) — no volver a Flexible.
 - [x] `vetadmin_client`/`vetadmin_server` ya no están en `0.0.0.0` — `server` sin puerto publicado, `client` en `127.0.0.1:3008`.
 - [x] UFW revisado — está **activo** (no inactivo como se creía), con `22/80/443/8443/8081/8979` permitidos; no bloqueaba nada de esto.
 - [x] Subdominio `app.frodosoft.com.ar` (Facturacion-Web) — activo y probado (17/08). Pasó de servir a Vanesa en la raíz a split por path (`/VanesaRodriguez/`, `/GreenBox/`) el 19/08 con el alta de GreenBox — ver sección 2.8. **Pendiente de confirmar en el VPS real** (esta sesión no tiene acceso): que ambos paths respondan y que las llamadas a la API salgan relativas al prefijo correcto, no a la raíz.

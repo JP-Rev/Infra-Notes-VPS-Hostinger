@@ -44,7 +44,7 @@ El server **nunca se expone al host**. Solo el client Nginx sale al exterior con
 
 ```
 Browser → https://kinetic.frodosoft.com.ar/VanesaRodriguez/api/patients
-  → Cloudflare (HTTPS, modo Flexible) → VPS puerto 80 (HTTP)
+  → Cloudflare (HTTPS) → VPS puerto 443 (HTTPS, certificado Origin) → Nginx
     → Nginx host, sitio kinetic-frodosoft (server_name kinetic.frodosoft.com.ar)
       → location /VanesaRodriguez/ (stripea el prefijo con trailing slash) → 127.0.0.1:3010/api/patients
         → kinetic_vr_client (Nginx, puerto interno 80) → location /api/ → kinetic_vr_server:4000
@@ -162,7 +162,7 @@ client:
 
 ## 10. Nginx del host
 
-Archivo: `/etc/nginx/sites-available/kinetic-frodosoft` (`server_name kinetic.frodosoft.com.ar;`, puerto 80 — HTTPS lo termina Cloudflare, modo Flexible). Copia versionada: [`../nginx/kinetic-frodosoft.conf`](../nginx/kinetic-frodosoft.conf).
+Archivo: `/etc/nginx/sites-available/kinetic-frodosoft` (`server_name kinetic.frodosoft.com.ar;`, redirige :80 → :443 y sirve en :443 con el certificado Origin; Cloudflare en **Full (strict)** desde el 31/08). Copia versionada: [`../nginx/kinetic-frodosoft.conf`](../nginx/kinetic-frodosoft.conf).
 
 Un `location` por cliente. **Trailing slash en proxy_pass** es obligatorio para stripear el prefijo:
 

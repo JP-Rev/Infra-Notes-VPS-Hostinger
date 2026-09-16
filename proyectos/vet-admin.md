@@ -100,7 +100,7 @@ Como todavía es instancia única, hay un solo `location /` (sin slug). Cuando p
 
 ## 7. DNS y HTTPS
 
-`vetadmin.frodosoft.com.ar` → CNAME a `frodosoft.com.ar` en Cloudflare, **proxied**. HTTPS lo maneja Cloudflare (modo **Flexible** — Cloudflare habla con el VPS por HTTP plano en :80). Confirmado funcionando el 17/08.
+`vetadmin.frodosoft.com.ar` → CNAME a `frodosoft.com.ar` en Cloudflare, **proxied**. HTTPS de punta a punta: Cloudflare termina el del navegador y vuelve a cifrar hacia el origen, que escucha en :443 con el certificado Origin wildcard (modo **Full (strict)** desde el 31/08; hasta entonces era Flexible y el tramo Cloudflare→VPS iba en texto plano). Ver [`../vps/seguridad.md`](../vps/seguridad.md) sección 1.
 
 ## 8. Comandos de diagnóstico
 

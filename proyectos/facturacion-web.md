@@ -91,7 +91,7 @@ location = /index.html {
 }
 ```
 
-**`app-frodosoft`** (`/etc/nginx/sites-available/app-frodosoft`, `server_name app.frodosoft.com.ar;` — copia versionada en [`../nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf)): mismas rutas, bajo el subdominio propio con HTTPS vía Cloudflare (modo Flexible). Este es el que hay que usar de acá en más; el catch-all queda como acceso legacy por IP.
+**`app-frodosoft`** (`/etc/nginx/sites-available/app-frodosoft`, `server_name app.frodosoft.com.ar;` — copia versionada en [`../nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf)): mismas rutas, bajo el subdominio propio con HTTPS vía Cloudflare (**Full (strict)** desde el 31/08; el sitio sirve en :443 con el certificado Origin). Este es el que hay que usar de acá en más; el catch-all queda como acceso legacy por IP.
 
 ⚠️ **Ya no hay `location /api/` apuntando a `127.0.0.1:4000`** (corregido 17/08): desde el split multiempresa, `server` no publica ningún puerto al host (mismo criterio que Kinetic). Todo, incluido `/api/`, va al `client` (`127.0.0.1:3007`), cuyo `nginx.conf` interno reenvía `/api/` a `server:4000` por la red interna de Docker. Un `location /api/` propio en el Nginx del host causaba `502` (le pegaba a un puerto que ya no existe) — así se detectó este bug.
 

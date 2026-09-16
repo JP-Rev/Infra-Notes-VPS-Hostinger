@@ -10,7 +10,7 @@ Objetivo final: `https://app.frodosoft.com.ar/<slug>` sirviendo Facturacion-Web 
 
 ### Pasos
 
-1. **DNS en Cloudflare.** Igual que se hizo para `kinetic.frodosoft.com.ar`/`vetadmin.frodosoft.com.ar`: agregar un registro `CNAME` — `app.frodosoft.com.ar` → `frodosoft.com.ar`, **proxied** (nube naranja). Cloudflare termina el HTTPS (modo Flexible) — no hace falta certbot en el VPS para este subdominio.
+1. **DNS en Cloudflare.** Igual que se hizo para `kinetic.frodosoft.com.ar`/`vetadmin.frodosoft.com.ar`: agregar un registro `CNAME` — `app.frodosoft.com.ar` → `frodosoft.com.ar`, **proxied** (nube naranja). Cloudflare termina el HTTPS del navegador y vuelve a cifrar hacia el origen (modo **Full (strict)** desde el 31/08). No hace falta certbot: el certificado de origen es wildcard `*.frodosoft.com.ar`, así que un subdominio nuevo no emite nada — ver [`../vps/servidor-base.md`](../vps/servidor-base.md) sección 4, «Alta de un subdominio nuevo».
 
 2. **Nginx.** [`nginx/app-frodosoft.conf`](../nginx/app-frodosoft.conf), `server_name app.frodosoft.com.ar;` en `:80`. **Actualizado el 19/08**: ya no sirve `/` en la raíz — pasó a `location /<slug>/` por empresa (`/VanesaRodriguez/`, `/GreenBox/`), activado con el alta de GreenBox como segunda empresa real. Detalle completo, incluido un bug de rutas de API absolutas que hubo que corregir en el frontend antes de poder activar esto, en `../plan-multiempresa-y-backups.md` sección 2.8. Deploy: `cp`/`ln -s`/`nginx -t`/`reload` (comandos en el header del archivo). Este bloque convive con el `server_name _;` catch-all existente sin pisarlo.
 

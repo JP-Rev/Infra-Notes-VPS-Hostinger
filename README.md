@@ -24,8 +24,8 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 - [`proyectos/facturacion-web.md`](proyectos/facturacion-web.md) / [`proyectos/facturacion-web-pendientes.md`](proyectos/facturacion-web-pendientes.md) — Facturacion-Web: estado e infraestructura pendiente (subdominio, split de DB).
 - [`proyectos/kinetic.md`](proyectos/kinetic.md) — Kinetic: modelo de referencia multiempresa (DB y stack Docker por cliente).
 - [`proyectos/vet-admin.md`](proyectos/vet-admin.md) — Vet-Admin: estado actual (instancia única) y pendiente de multiempresa.
-- [`proyectos/monitoreos.md`](proyectos/monitoreos.md) — Monitoreos: app de cliente incorporada al inventario el 11/09, con huecos por confirmar (repo de la app).
-- [`vps/mail.md`](vps/mail.md) — relay SMTP compartido (Mailgun) para que **cualquier app** del VPS mande mail (recuperación de contraseña, notificaciones). Documento de referencia enlazado desde el `CLAUDE.md` de las 3 apps.
+- [`proyectos/monitoreos.md`](proyectos/monitoreos.md) — Monitoreos: monitoreo semanal de lotes agrícolas (Compañía Agrícola Rivara). Un solo contenedor, PWA, fotos en disco; incluye las advertencias de SQLite (nunca bind-montear el `.db`) y la migración desde la intranet.
+- [`vps/mail.md`](vps/mail.md) — relay SMTP compartido (Mailgun) para que **cualquier app** del VPS mande mail (recuperación de contraseña, notificaciones). Ya lo usan las cuatro apps. Documento de referencia enlazado desde el `CLAUDE.md` de cada una.
 - [`vps/evolution.md`](vps/evolution.md) — Evolution API: pasarela de WhatsApp compartida para que **cualquier app** del VPS mande mensajes (recordatorios, notificaciones). Mismo esquema que el relay de mail: servicio propio + red Docker compartida.
 - [`vps/seguridad.md`](vps/seguridad.md) — HTTPS de punta a punta (certificado Origin de Cloudflare) y plan de endurecimiento: herramientas admin, SSH, ocultar la IP.
 - [`vps/backups.md`](vps/backups.md) — backups del VPS en tres piezas (bases SQLite por cliente, archivos de `/srv/storage`, configuración con secretos): scripts, cron, copia local + copia cifrada en OneDrive, y procedimiento de restore.
@@ -37,7 +37,7 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 | Facturacion-Web | `/srv/docker/facturacion-web` | `https://app.frodosoft.com.ar/` | Operativo, un solo `Emitter` hoy, split a modelo Kinetic diseñado — ver [detalle](proyectos/facturacion-web.md) / [pendientes](proyectos/facturacion-web-pendientes.md) |
 | Kinetic | `/srv/docker/kinetic` | `https://kinetic.frodosoft.com.ar/<slug>/` | Multiempresa real (DB por cliente) — ver [detalle](proyectos/kinetic.md) |
 | Vet-Admin | `/srv/docker/vet-admin` | `https://vetadmin.frodosoft.com.ar/` | Instancia única, pendiente multiempresa — ver [detalle](proyectos/vet-admin.md) |
-| Monitoreos | `/srv/docker/monitoreos-rivara` | `https://monitoreos.frodosoft.com.ar/` | Instancia única, un solo contenedor (Express sirve front + API) — ver [detalle](proyectos/monitoreos.md) |
+| Monitoreos | `/srv/docker/monitoreos-rivara` | `https://monitoreos.frodosoft.com.ar/` | Instancia única (Compañía Agrícola Rivara), un solo contenedor (Express sirve front + API) — ver [detalle](proyectos/monitoreos.md) |
 
 Al incorporar nuevos proyectos al VPS, documentarlos con el mismo esquema en `proyectos/<nombre-proyecto>.md` y agregarlos a esta tabla.
 
