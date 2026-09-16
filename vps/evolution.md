@@ -1,0 +1,179 @@
+# Evolution API — WhatsApp compartido del VPS
+
+Pasarela de WhatsApp para todos los proyectos del VPS. Mantiene abierta una
+sesión de WhatsApp (vinculada escaneando un QR) y expone una API HTTP; las apps
+no hablan con WhatsApp, le pegan a este servicio.
+
+Mismo criterio que el resto de las herramientas: servicio propio en
+`/srv/docker/evolution`, publicado sólo en loopback, y una red Docker
+compartida para que lo alcancen las apps.
+
+- Compose: [`evolution/docker-compose.yml`](evolution/docker-compose.yml)
+- Variables: [`evolution/.env.example`](evolution/.env.example)
+- Proyecto: <https://github.com/evolution-foundation/evolution-api>
+
+> **El número remitente es el del teléfono vinculado a la instancia.** No es
+> algo que la app mande en cada pedido: para cambiarlo hay que vincular otro
+> WhatsApp escaneando un QR nuevo.
+
+---
+
+## 1. Generar las claves
+
+🔴 **Generalas primero y pegá el resultado en el `.env`.** Un `.env` de Docker
+Compose **no es un script**: `$(openssl rand -hex 32)` no se ejecuta, se guarda
+como texto literal y esa termina siendo la apikey.
+
+```bash
+openssl rand -hex 32      # AUTHENTICATION_API_KEY
+openssl rand -hex 24      # POSTGRES_PASSWORD
+```
+
+Cada uno imprime una línea de hexadecimal. Copiá esa salida.
+`-hex 32` son 32 bytes al azar en hexadecimal, o sea 64 caracteres.
+
+## 2. Levantar el stack
+
+La red es externa y se crea **una sola vez**; no la crea ningún compose porque
+la comparten todas las apps:
+
+```bash
+docker network create evolution_net
+```
+
+Si te la salteás, `docker compose up` baja las imágenes y recién ahí falla con
+`network evolution_net declared as external, but could not be found`. No se
+rompió nada: creá la red y volvé a levantar.
+
+```bash
+cd /srv/infra-notes/vps/evolution        # ver "Cómo desplegar" en servidor-base.md
+cp .env.example .env                      # completar las dos claves
+docker compose up -d
+docker compose logs -f evolution
+```
+
+⚠️ La password de Postgres va en **dos lugares** del `.env`: dentro de
+`DATABASE_CONNECTION_URI` y en `POSTGRES_PASSWORD`. Tienen que coincidir.
+
+**Confirmá que del otro lado está Evolution y no otra cosa** antes de seguir:
+
+```bash
+API=http://127.0.0.1:8081
+curl -s $API | head -5
+```
+
+Tiene que devolver JSON. Si devuelve HTML, ese puerto lo tiene otro servicio
+—nos pasó con File Browser en el 8080— y hay que elegir otro:
+
+```bash
+docker compose ps
+docker compose logs evolution
+ss -tlnp | grep 8081
+```
+
+## 3. Crear una instancia y vincular el teléfono
+
+Una instancia = una sesión de WhatsApp = un número. Se puede tener más de una
+(por ejemplo, un número por proyecto).
+
+La apikey es la que generaste en el paso 1; leela del `.env` en vez de
+copiarla a mano:
+
+```bash
+cd /srv/infra-notes/vps/evolution
+API=http://127.0.0.1:8081
+KEY=$(grep '^AUTHENTICATION_API_KEY=' .env | cut -d= -f2-)
+echo $KEY      # tiene que imprimir el hexadecimal, no vacío
+```
+
+⚠️ No escribas `KEY=<tu clave>` con los signos `<>`: bash los toma como
+redirección, tira `syntax error near unexpected token` y deja la variable vacía.
+
+```bash
+# crear la instancia (elegí un nombre por proyecto, ej. "vetadmin")
+curl -X POST $API/instance/create \
+  -H "apikey: $KEY" -H 'Content-Type: application/json' \
+  -d '{"instanceName":"vetadmin","integration":"WHATSAPP-BAILEYS","qrcode":true}'
+
+# pedir el QR: viene como data URL en base64 dentro del JSON
+curl -s $API/instance/connect/vetadmin -H "apikey: $KEY" \
+  | python3 -c "import sys,json,base64; d=json.load(sys.stdin); \
+      open('/tmp/qr.png','wb').write(base64.b64decode(d['base64'].split(',')[1]))"
+# bajar /tmp/qr.png y escanearlo desde el teléfono
+```
+
+Escaneá desde el WhatsApp del número que va a ser remitente →
+Dispositivos vinculados. Confirmá:
+
+```bash
+curl -s $API/instance/connectionState/vetadmin -H "apikey: $KEY"
+# tiene que decir "open"
+```
+
+Prueba de envío:
+
+```bash
+curl -X POST $API/message/sendText/vetadmin \
+  -H "apikey: $KEY" -H 'Content-Type: application/json' \
+  -d '{"number":"5492346690893","text":"Prueba desde el VPS"}'
+```
+
+🔴 **La sesión se cae.** Si desvinculan el dispositivo desde el teléfono, si el
+teléfono queda mucho tiempo sin internet o si WhatsApp corta la sesión, los
+envíos dejan de funcionar **en silencio**. No hay alerta: conviene revisar el
+`connectionState` cada tanto, o mirar el log de la app que envía.
+
+## 4. Cómo la consume una app
+
+La app tiene que estar en la red `evolution_net` y hablarle por DNS interno de
+Docker — **no** por el puerto publicado:
+
+```yaml
+# docker-compose.yml de la app
+services:
+  server:
+    networks:
+      - <red propia de la app>
+      - evolution_net
+networks:
+  evolution_net:
+    external: true
+```
+
+Y en su `.env`:
+
+```bash
+EVOLUTION_URL=http://evolution:8080     # puerto interno, no el 8081
+EVOLUTION_API_KEY=<la misma AUTHENTICATION_API_KEY>
+EVOLUTION_INSTANCE=vetadmin             # el nombre que se creó en el paso 3
+```
+
+El endpoint para mandar texto es:
+
+```
+POST /message/sendText/<instancia>
+apikey: <AUTHENTICATION_API_KEY>
+{ "number": "549XXXXXXXXXX", "text": "..." }
+```
+
+`number` va sin `+` ni espacios. Para Argentina: `549` + área + abonado, sin el
+0 inicial ni el 15.
+
+### Apps que lo usan
+
+| Proyecto | Instancia | Para qué |
+|---|---|---|
+| Vet-Admin | `vetadmin` | Recordatorio de turno 1 hora antes (`server/src/recordatorios.js`) |
+
+## Notas
+
+- **El puerto publicado (8081) es sólo para administrar**: dar de alta
+  instancias, pedir el QR, diagnosticar. Una vez vinculado, se podría sacar el
+  `ports:` del compose y dejar sólo la red interna.
+- **Los `DATABASE_SAVE_*` vienen todos en true** y guardan el historial completo
+  de mensajes, chats y contactos. Para notificaciones salientes eso hace crecer
+  la base al pedo; el `.env.example` los deja apagados salvo el de la instancia.
+- **`CACHE_REDIS_ENABLED` viene en true**, por eso el stack incluye Redis. Si se
+  saca Redis hay que apagarlo explícitamente.
+- **`CONFIG_SESSION_PHONE_CLIENT` es sólo la etiqueta** que ve el teléfono en
+  Dispositivos vinculados. No tiene relación con el nombre de la instancia.

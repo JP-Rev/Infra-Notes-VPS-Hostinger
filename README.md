@@ -20,6 +20,7 @@ Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) ac
 - [`vps/servidor-base.md`](vps/servidor-base.md) — datos base del VPS: sistema operativo, Docker, estructura de carpetas, Nginx, herramientas de administración y seguridad.
 - [`proyectos/facturacion-web.md`](proyectos/facturacion-web.md) — infraestructura conocida del proyecto Facturacion-Web (primer proyecto migrado al VPS).
 - [`proyectos/facturacion-web-pendientes.md`](proyectos/facturacion-web-pendientes.md) — pendientes de Facturacion-Web: dominio, HTTPS, rutas por cliente, backups.
+- [`vps/evolution.md`](vps/evolution.md) — Evolution API: pasarela de WhatsApp compartida por los proyectos del VPS (instancias, QR, cómo la consume una app).
 
 ## Proyectos alojados
 
@@ -38,5 +39,10 @@ Además de las apps, este repo guarda el `docker-compose.yml` de las herramienta
 | Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) |
 | File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) |
 | CloudBeaver | Base SQLite de Facturacion-Web | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) |
+| Evolution API | WhatsApp compartido por todos los proyectos | [`vps/evolution/docker-compose.yml`](vps/evolution/docker-compose.yml) |
+
+⚠️ Antes de publicar un puerto nuevo, mirar el **reparto de puertos** en la
+sección 5b de [`vps/servidor-base.md`](vps/servidor-base.md): todo va en
+`127.0.0.1` y dos servicios con el mismo puerto chocan.
 
 Instrucciones de despliegue en el VPS: ver sección 8 de [`vps/servidor-base.md`](vps/servidor-base.md).

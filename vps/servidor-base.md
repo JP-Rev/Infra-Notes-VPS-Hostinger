@@ -60,6 +60,7 @@ Se agregaron herramientas administrativas de uso general para todo el VPS. Mient
 |---|---|---|---|
 | Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | Gestión visual de Docker (todos los proyectos del VPS) |
 | File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | Explorador de archivos con acceso a `/srv` completo |
+| Evolution API | [`evolution/docker-compose.yml`](evolution/docker-compose.yml) | `127.0.0.1:8081` | Pasarela de WhatsApp compartida — ver [`evolution.md`](evolution.md) |
 
 Ejemplo de túnel para cualquiera de las dos (ajustar puerto):
 
@@ -73,6 +74,54 @@ ssh -L 9443:127.0.0.1:9443 root@179.198.127.11
 CloudBeaver (base de datos de Facturacion-Web) se documenta aparte por ser específico de ese proyecto: ver [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) y [`../proyectos/facturacion-web-pendientes.md`](../proyectos/facturacion-web-pendientes.md).
 
 Cuando se configure el dominio (ver pendientes de Facturacion-Web), evaluar exponer estas herramientas vía Nginx con subdominio/ruta + HTTPS + auth, en lugar de depender solo del túnel SSH.
+
+## 5b. Reparto de puertos en loopback
+
+🔴 **Mirar esta tabla antes de publicar un puerto nuevo.** Todo se publica en
+`127.0.0.1`, así que dos servicios que elijan el mismo puerto chocan. Ya pasó:
+Evolution API se documentó en el 8080 sin mirar, y ese lo tiene File Browser —
+el síntoma fue que `curl` devolvía el HTML de File Browser en vez del JSON de
+Evolution.
+
+| Puerto | Servicio | Dónde está documentado |
+|---|---|---|
+| 3007 | Facturacion-Web — client (VanesaRodriguez) | [`../proyectos/facturacion-web.md`](../proyectos/facturacion-web.md) |
+| 3008 | Vet-Admin — client | `docker-compose.yml` del repo Vet-Admin |
+| 3010 | Kinetic — client | [`../proyectos/kinetic.md`](../proyectos/kinetic.md) |
+| 3011 | Kinetic — segunda instancia | [`../proyectos/kinetic.md`](../proyectos/kinetic.md) |
+| 3020 | Facturacion-Web — client (GreenBox) | `clientes/GreenBox/docker-compose.yml` del repo Facturacion-Web |
+| 4000 | Facturacion-Web — server | [`../proyectos/facturacion-web.md`](../proyectos/facturacion-web.md) |
+| 8080 | File Browser | Este documento, sección 5 |
+| 8081 | Evolution API | [`evolution.md`](evolution.md) |
+| 8978 | CloudBeaver (base de Facturacion-Web) | [`../proyectos/facturacion-web.md`](../proyectos/facturacion-web.md) |
+| 9443 | Portainer CE | Este documento, sección 5 |
+
+Los `server` de Vet-Admin y de los clientes nuevos de Facturacion-Web **no
+publican puerto**: se los alcanza por la red interna de Docker. Esa es la
+convención preferida — publicar sólo lo que de verdad tiene que entrar desde
+afuera.
+
+Para verificar en el servidor qué está tomado de verdad:
+
+```bash
+ss -tlnp | grep 127.0.0.1
+```
+
+## 5c. Redes Docker compartidas
+
+Se crean **a mano, una sola vez**, y los compose las declaran como
+`external: true`. Ningún compose las crea: si falta, `docker compose up` falla
+con `network <nombre> declared as external, but could not be found`.
+
+| Red | Para qué | Quiénes la usan |
+|---|---|---|
+| `evolution_net` | Alcanzar Evolution API por DNS interno (`http://evolution:8080`) | Evolution + las apps que mandan WhatsApp |
+| `mail_net` | Relay SMTP compartido (`mail:25`) para mail del sistema | El relay + las apps que mandan mail |
+
+```bash
+docker network create evolution_net
+docker network create mail_net
+```
 
 ## 6. Seguridad y exposición actual
 
@@ -99,6 +148,11 @@ git clone https://github.com/JP-Rev/Infra-Notes-VPS-Hostinger /srv/infra-notes
 cd /srv/infra-notes/vps/portainer && docker compose up -d
 cd /srv/infra-notes/vps/filebrowser && docker compose up -d
 cd /srv/infra-notes/proyectos/facturacion-web-cloudbeaver && docker compose up -d
+
+# Evolution API necesita un .env propio y la red compartida creada antes:
+docker network create evolution_net
+cd /srv/infra-notes/vps/evolution && cp .env.example .env   # completar las claves
+docker compose up -d
 ```
 
 Para actualizar más adelante: `cd /srv/infra-notes && git pull`.

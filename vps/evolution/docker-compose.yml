@@ -1,0 +1,72 @@
+# Evolution API — pasarela de WhatsApp compartida por los proyectos del VPS.
+#
+# Mantiene abierta una sesión de WhatsApp (vinculada escaneando un QR desde el
+# teléfono) y expone una API HTTP para mandar mensajes. Las apps NO hablan con
+# WhatsApp: le pegan a este servicio por la red Docker `evolution_net`.
+#
+# El número remitente es el del teléfono vinculado a cada instancia, no algo
+# que la app mande en cada pedido.
+#
+# Acceso: SOLO por túnel SSH, igual que Portainer y File Browser. El puerto
+# publicado sirve para dar de alta instancias y escanear el QR; las apps entran
+# por la red interna, no por acá.
+#   ssh -L 8081:127.0.0.1:8081 root@179.198.127.11
+#
+# La red es externa y se crea UNA sola vez en el VPS:
+#   docker network create evolution_net
+#
+# Ver vps/evolution.md para el paso a paso y el reparto de puertos.
+
+services:
+  evolution:
+    # Imagen oficial del proyecto (github.com/evolution-foundation/evolution-api).
+    # Conviene fijar un tag cuando se confirme la versión que funciona, para que
+    # un pull no cambie la API debajo de las apps.
+    image: evoapicloud/evolution-api:latest
+    container_name: evolution
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - evolution_instances:/evolution/instances
+    ports:
+      # 8081 y no 8080: el 8080 lo tiene File Browser.
+      # Ver la tabla de puertos en vps/servidor-base.md.
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      - evolution_db
+      - evolution_redis
+    networks: [evolution_net]
+
+  evolution_db:
+    image: postgres:15
+    container_name: evolution_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: evolution
+    volumes:
+      - evolution_pg:/var/lib/postgresql/data
+    networks: [evolution_net]
+
+  evolution_redis:
+    image: redis:latest
+    container_name: evolution_redis
+    restart: unless-stopped
+    command: redis-server --port 6379 --appendonly yes
+    volumes:
+      - evolution_redis:/data
+    networks: [evolution_net]
+
+volumes:
+  evolution_instances:
+    name: evolution_instances
+  evolution_pg:
+    name: evolution_pg
+  evolution_redis:
+    name: evolution_redis
+
+networks:
+  # external: la comparten las apps, no la administra este compose.
+  evolution_net:
+    external: true
