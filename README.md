@@ -26,6 +26,7 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 - [`proyectos/vet-admin.md`](proyectos/vet-admin.md) — Vet-Admin: estado actual (instancia única) y pendiente de multiempresa.
 - [`proyectos/monitoreos.md`](proyectos/monitoreos.md) — Monitoreos: app de cliente incorporada al inventario el 11/09, con huecos por confirmar (repo de la app).
 - [`vps/mail.md`](vps/mail.md) — relay SMTP compartido (Mailgun) para que **cualquier app** del VPS mande mail (recuperación de contraseña, notificaciones). Documento de referencia enlazado desde el `CLAUDE.md` de las 3 apps.
+- [`vps/evolution.md`](vps/evolution.md) — Evolution API: pasarela de WhatsApp compartida para que **cualquier app** del VPS mande mensajes (recordatorios, notificaciones). Mismo esquema que el relay de mail: servicio propio + red Docker compartida.
 - [`vps/seguridad.md`](vps/seguridad.md) — HTTPS de punta a punta (certificado Origin de Cloudflare) y plan de endurecimiento: herramientas admin, SSH, ocultar la IP.
 - [`vps/backups.md`](vps/backups.md) — backups del VPS en tres piezas (bases SQLite por cliente, archivos de `/srv/storage`, configuración con secretos): scripts, cron, copia local + copia cifrada en OneDrive, y procedimiento de restore.
 
@@ -53,5 +54,6 @@ Portainer, File Browser y CloudBeaver se exponen por subdominio con HTTPS vía C
 | Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) | `portainer.frodosoft.com.ar` (HTTPS + Basic Auth) |
 | File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) | `files.frodosoft.com.ar` (HTTPS + Basic Auth) |
 | CloudBeaver | Bases SQLite de las 3 apps | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `db.frodosoft.com.ar` (HTTPS + Basic Auth) |
+| Evolution API | WhatsApp compartido por todas las apps | [`vps/evolution/docker-compose.yml`](vps/evolution/docker-compose.yml) | No se expone: sólo loopback + túnel SSH |
 
 Instrucciones de despliegue en el VPS: ver sección 8 de [`vps/servidor-base.md`](vps/servidor-base.md).

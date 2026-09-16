@@ -92,6 +92,37 @@ Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ss
 
 **Por qué un subdominio por herramienta y no `tools.frodosoft.com.ar/<herramienta>/`:** Portainer no soporta servirse bajo un prefijo de ruta — asume estar en la raíz del dominio, así que sus assets y llamadas a la API salen apuntando a `/` y la interfaz queda rota. File Browser (`--baseurl`) y CloudBeaver (`rootURI`) sí lo soportan, pero reconfigurarlos para ahorrar dos registros DNS, con Portainer quedando afuera igual, no compensa. Si se quiere una única puerta de entrada, la forma barata es una página en `tools.frodosoft.com.ar` con los tres links.
 
+### Reparto de puertos en loopback
+
+🔴 **Mirar esto antes de publicar un puerto nuevo.** Todo se publica en
+`127.0.0.1`, así que dos servicios que elijan el mismo puerto chocan. Ya pasó:
+Evolution API se documentó primero en el 8080 sin mirar, y ese lo tiene File
+Browser — el síntoma fue que `curl` devolvía el HTML de File Browser en vez del
+JSON de Evolution.
+
+| Puerto | Servicio |
+|---|---|
+| 3007 | Facturacion-Web — client |
+| 3008 | Vet-Admin — client |
+| 3010 | Kinetic — client |
+| 3011 | Kinetic — segunda instancia |
+| 3020 | Facturacion-Web — client (GreenBox) |
+| 4000 | Facturacion-Web — server |
+| 8080 | File Browser |
+| 8081 | Evolution API (libre desde el 11/09, lo usaba el esquema admin retirado) |
+| 8978 | CloudBeaver |
+| 9443 | Portainer CE |
+
+Los `server` de Vet-Admin, Kinetic y los clientes nuevos **no publican puerto**:
+se los alcanza por la red interna de Docker. Esa es la convención preferida —
+publicar sólo lo que de verdad tiene que entrar desde afuera.
+
+Lo que está tomado de verdad, en el servidor:
+
+```bash
+ss -tlnp | grep 127.0.0.1
+```
+
 ## 6. Seguridad y exposición actual
 
 - SSH escucha en el puerto 22 (acceso remoto confirmado). **Pendiente endurecerlo** — ver [`seguridad.md`](seguridad.md) sección 3.
@@ -113,13 +144,18 @@ Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ss
 
 ## 8. Cómo desplegar las herramientas de este repo en el VPS
 
-Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, File Browser, CloudBeaver, relay SMTP). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
+Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, File Browser, CloudBeaver, relay SMTP, Evolution API). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
 
 ```bash
 git clone https://github.com/JP-Rev/Infra-Notes-VPS-Hostinger /srv/infra-notes
 cd /srv/infra-notes/vps/portainer && docker compose up -d
 cd /srv/infra-notes/vps/filebrowser && docker compose up -d
 cd /srv/infra-notes/proyectos/facturacion-web-cloudbeaver && docker compose up -d
+
+# Evolution API necesita su .env y la red compartida creada antes:
+docker network create evolution_net
+cd /srv/infra-notes/vps/evolution && cp .env.example .env   # completar las claves
+docker compose up -d
 ```
 
 Para actualizar más adelante: `cd /srv/infra-notes && git pull`.
@@ -130,7 +166,21 @@ Contenedor Postfix (`boky/postfix`) en `/srv/docker/mail` que cualquier app del 
 
 Documento completo, con el detalle de cómo conectarse desde una app dentro de un contenedor Docker (no es simplemente `localhost:2525`) y el estado por app: [`mail.md`](mail.md). Compose: [`mail/docker-compose.yml`](mail/docker-compose.yml).
 
-## 10. Backups
+## 10. Pasarela de WhatsApp compartida (Evolution API)
+
+Contenedor de [Evolution API](https://github.com/evolution-foundation/evolution-api)
+en `/srv/docker/evolution` que mantiene abierta una sesión de WhatsApp y expone
+una API HTTP, para que cualquier app del VPS mande mensajes sin vincular su
+propio número. Requiere Postgres y Redis propios, incluidos en su compose.
+
+Las apps le hablan contenedor a contenedor por la red compartida
+`evolution_net`, igual que con el relay de mail. **El número remitente es el del
+teléfono vinculado a cada instancia**, no algo que la app mande en cada pedido.
+
+Documento completo, con el alta de instancias, el QR y cómo la consume una app:
+[`evolution.md`](evolution.md). Compose: [`evolution/docker-compose.yml`](evolution/docker-compose.yml).
+
+## 11. Backups
 
 Tres piezas, con perfiles distintos, cada una con su script en [`scripts/`](scripts/) — todas dejan copia local en `/srv/backups` **y** copia cifrada en OneDrive:
 

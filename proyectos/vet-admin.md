@@ -118,7 +118,27 @@ sqlite3 <ruta al volumen sqlite_data>/vetadmin.db ".tables"
 nginx -t
 ```
 
-## 9. Pendientes
+## 9. Servicios compartidos que usa
+
+| Servicio | Red | Para qué |
+|---|---|---|
+| Relay SMTP (Mailgun) | `mail_net` | Recuperación de contraseña — ver [`../vps/mail.md`](../vps/mail.md) |
+| Evolution API | `evolution_net` | Recordatorio de turno por WhatsApp, 1 hora antes — ver [`../vps/evolution.md`](../vps/evolution.md) |
+
+Las dos redes son `external: true` en su `docker-compose.yml`: si no existen en
+el VPS, el stack no levanta (`network <nombre> declared as external, but could
+not be found`).
+
+🔴 **El `server` necesita `TZ=America/Argentina/Buenos_Aires`**, ya fijado en su
+compose. El turno guarda la fecha como medianoche UTC y la hora como texto, así
+que el instante real se arma con el huso del proceso: en UTC —el default de
+Docker— los recordatorios salen 3 horas corridos. Al arrancar, el server loguea
+el huso que quedó activo y avisa si es UTC.
+
+Instancia de Evolution: `vetadmin`. El número remitente es el del teléfono
+vinculado a esa instancia.
+
+## 10. Pendientes
 
 - Migrar al modelo multiempresa de Kinetic: una DB SQLite por cliente, un stack Docker por cliente, storage en `/srv/storage/vetadmin/<slug>/` (o el nombre final que se defina), rutas `vetadmin.frodosoft.com.ar/<slug>/` en Nginx. Trabajo de código, no de infra — ver `../plan-multiempresa-y-backups.md` sección 5.
 - Backups (DB + storage) — esquema definido en [`../vps/backups.md`](../vps/backups.md), falta desplegarlo. **Vet-Admin es la excepción del esquema**: su SQLite está en un volumen Docker nombrado en vez de un bind mount bajo `/srv/storage/`, así que no entra en el descubrimiento automático y tiene que estar listada a mano en el script. Migrarla a bind mount (`/srv/storage/vetadmin/database/vetadmin.db`) la dejaría igual que Kinetic y Facturacion-Web.
