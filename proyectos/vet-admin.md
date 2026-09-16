@@ -123,7 +123,7 @@ nginx -t
 | Servicio | Red | Para qué |
 |---|---|---|
 | Relay SMTP (Mailgun) | `mail_net` | Recuperación de contraseña — ver [`../vps/mail.md`](../vps/mail.md) |
-| Evolution API | `evolution_net` | Recordatorio de turno por WhatsApp, 1 hora antes — ver [`../vps/evolution.md`](../vps/evolution.md) |
+| Evolution API | `evolution_net` | Recordatorio de turno por WhatsApp, **el día anterior y una hora antes** — ver [`../vps/evolution.md`](../vps/evolution.md) |
 
 Las dos redes son `external: true` en su `docker-compose.yml`: si no existen en
 el VPS, el stack no levanta (`network <nombre> declared as external, but could
@@ -135,8 +135,20 @@ que el instante real se arma con el huso del proceso: en UTC —el default de
 Docker— los recordatorios salen 3 horas corridos. Al arrancar, el server loguea
 el huso que quedó activo y avisa si es UTC.
 
-Instancia de Evolution: `vetadmin`. El número remitente es el del teléfono
-vinculado a esa instancia.
+Instancia de Evolution: `vetadmin`, vinculada al **2346566306** desde el
+16/09/2026. El número remitente es el del teléfono vinculado a esa instancia, no
+algo que la app mande en cada pedido: para cambiarlo hay que escanear un QR
+nuevo.
+
+**Los dos avisos son bandas disjuntas** (de 1440 a 60 minutos antes, y de 60 a
+0), no ventanas acumulativas. Por eso un turno cargado media hora antes recibe
+un solo mensaje en vez de los dos juntos. Cada banda tiene su columna en
+`Turno`, que es lo que evita el doble envío.
+
+⚠️ **El número al que se deriva al cliente NO es el remitente.** La línea de
+Evolution es para envíos automáticos y no se lee; el mensaje invita a escribir a
+otro número, que se carga en la app en Configuración → Datos de la veterinaria
+(`Clinica.whatsappContacto`). Si queda vacío, el mensaje sale sin el enlace.
 
 ## 10. Pendientes
 

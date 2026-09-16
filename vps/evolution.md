@@ -19,6 +19,9 @@ a figurar como ocupado. **No se elige el 8080 porque ese lo tiene File
 Browser** — ese choque ya nos pasó: el `curl` del alta de instancia devolvía el
 HTML de File Browser en vez del JSON de Evolution.
 
+✅ **Operativo desde el 16/09/2026.** Instancia `vetadmin` vinculada y envío
+real confirmado. Corre desde `/srv/infra-notes/vps/evolution`.
+
 - Compose: [`evolution/docker-compose.yml`](evolution/docker-compose.yml)
 - Variables: [`evolution/.env.example`](evolution/.env.example)
 - Proyecto: <https://github.com/evolution-foundation/evolution-api>
@@ -88,6 +91,20 @@ docker compose logs evolution
 ss -tlnp | grep 8081
 ```
 
+🔴 **Mirá que `evolution` figure en `docker compose ps`, no sólo `evolution_db`
+y `evolution_redis`.** En el primer intento quedaron corriendo la base y Redis
+mientras el contenedor de Evolution nunca arrancó: los dos primeros no dependen
+de nada y levantan igual, así que `docker ps` se veía poblado y el único
+servicio que importaba estaba caído. El síntoma era que el puerto no respondía
+nada.
+
+Cuando arranca bien, el log termina así:
+
+```
+[Evolution API]  v2.3.7  INFO  [WA MODULE]         Module - ON
+[Evolution API]  v2.3.7  INFO  [PrismaRepository]  Repository:Prisma - ON
+```
+
 ## 3. Crear una instancia y vincular el teléfono
 
 Una instancia = una sesión de WhatsApp = un número. Se puede tener más de una
@@ -112,11 +129,25 @@ curl -X POST $API/instance/create \
   -H "apikey: $KEY" -H 'Content-Type: application/json' \
   -d '{"instanceName":"vetadmin","integration":"WHATSAPP-BAILEYS","qrcode":true}'
 
-# pedir el QR: viene como data URL en base64 dentro del JSON
+# el QR, dibujado en la terminal: mas comodo que bajarse un PNG por SSH
+apt install -y qrencode
+curl -s $API/instance/connect/vetadmin -H "apikey: $KEY" \
+  | python3 -c "import sys,json; print(json.load(sys.stdin)['code'])" \
+  | qrencode -t ANSIUTF8
+```
+
+⚠️ **Tené el teléfono listo antes de pedirlo**: el QR de WhatsApp caduca en
+menos de un minuto. Abrí primero WhatsApp → Dispositivos vinculados → Vincular
+un dispositivo, y recién ahí corré el comando. Si caducó, se vuelve a pedir con
+el mismo comando; **no hay que recrear la instancia**.
+
+Si la terminal es angosta el QR sale cortado: agrandá la ventana y pedilo de
+nuevo. Alternativa, bajándolo como PNG:
+
+```bash
 curl -s $API/instance/connect/vetadmin -H "apikey: $KEY" \
   | python3 -c "import sys,json,base64; d=json.load(sys.stdin); \
       open('/tmp/qr.png','wb').write(base64.b64decode(d['base64'].split(',')[1]))"
-# bajar /tmp/qr.png y escanearlo desde el teléfono
 ```
 
 Escaneá desde el WhatsApp del número que va a ser remitente →
@@ -176,11 +207,20 @@ apikey: <AUTHENTICATION_API_KEY>
 `number` va sin `+` ni espacios. Para Argentina: `549` + área + abonado, sin el
 0 inicial ni el 15.
 
+### Instancias vivas
+
+| Instancia | Número vinculado | Vinculada |
+|---|---|---|
+| `vetadmin` | 2346566306 | 16/09/2026 |
+
+Para cambiar el número remitente hay que vincular otro WhatsApp escaneando un
+QR nuevo; no es algo que se configure en la app que envía.
+
 ### Apps que lo usan
 
 | Proyecto | Instancia | Para qué |
 |---|---|---|
-| Vet-Admin | `vetadmin` | Recordatorio de turno 1 hora antes (`server/src/recordatorios.js`) — ver [`../proyectos/vet-admin.md`](../proyectos/vet-admin.md) sección 9 |
+| Vet-Admin | `vetadmin` | Recordatorio de turno **el día anterior y una hora antes** (`server/src/recordatorios.js`) — ver [`../proyectos/vet-admin.md`](../proyectos/vet-admin.md) sección 9 |
 
 ## Notas
 

@@ -234,10 +234,21 @@ Documento completo, con el detalle de cómo conectarse desde una app dentro de u
 
 ## 10. Pasarela de WhatsApp compartida (Evolution API)
 
+✅ **Operativo desde el 16/09/2026**, instancia `vetadmin` vinculada y envío real
+confirmado.
+
 Contenedor de [Evolution API](https://github.com/evolution-foundation/evolution-api)
-en `/srv/docker/evolution` que mantiene abierta una sesión de WhatsApp y expone
-una API HTTP, para que cualquier app del VPS mande mensajes sin vincular su
-propio número. Requiere Postgres y Redis propios, incluidos en su compose.
+en **`/srv/infra-notes/vps/evolution`** que mantiene abierta una sesión de
+WhatsApp y expone una API HTTP, para que cualquier app del VPS mande mensajes
+sin vincular su propio número. Requiere Postgres y Redis propios, incluidos en
+su compose.
+
+⚠️ Corre desde el clon de este repo, igual que Portainer y File Browser, y **no**
+desde `/srv/docker/evolution` — esa carpeta fue un primer intento y quedó
+retirada. Las dos tenían el mismo basename, así que Compose las resolvía al
+mismo nombre de proyecto y un `up` desde una podía recrear los contenedores de
+la otra; por eso el compose ahora fija `name: evolution` explícito (mismo
+problema que la sección 0b de [`../plan-multiempresa-y-backups.md`](../plan-multiempresa-y-backups.md)).
 
 Las apps le hablan contenedor a contenedor por la red compartida
 `evolution_net`, igual que con el relay de mail. **El número remitente es el del
