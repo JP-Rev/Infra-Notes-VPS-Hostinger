@@ -17,6 +17,14 @@
 #
 # Ver vps/evolution.md para el paso a paso y el reparto de puertos.
 
+# `name:` explicito y no el nombre de la carpeta: el basename "evolution" se
+# repite (/srv/docker/evolution y /srv/infra-notes/vps/evolution), y Compose
+# deriva el nombre de proyecto de la carpeta. Dos carpetas homonimas = mismo
+# proyecto = un `up` desde una puede recrear o borrar los contenedores de la
+# otra. Ya paso en este VPS con otra app, ver plan-multiempresa-y-backups.md
+# seccion 0b.
+name: evolution
+
 services:
   evolution:
     # Imagen oficial del proyecto (github.com/evolution-foundation/evolution-api).
