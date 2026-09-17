@@ -166,10 +166,37 @@ curl -X POST $API/message/sendText/vetadmin \
   -d '{"number":"5492346690893","text":"Prueba desde el VPS"}'
 ```
 
-🔴 **La sesión se cae.** Si desvinculan el dispositivo desde el teléfono, si el
-teléfono queda mucho tiempo sin internet o si WhatsApp corta la sesión, los
-envíos dejan de funcionar **en silencio**. No hay alerta: conviene revisar el
-`connectionState` cada tanto, o mirar el log de la app que envía.
+🔴 **La sesión se cae, y en silencio.** Si desvinculan el dispositivo desde el
+teléfono o si WhatsApp corta la sesión, los envíos dejan de funcionar sin que
+nada avise: el que manda recibe un error, pero si nadie mira el log el corte es
+invisible hasta que un cliente no aparece.
+
+**El teléfono apagado un rato NO corta nada.** Evolution se vincula como
+dispositivo companion (multidispositivo), así que manda sin pasar por el celular,
+igual que WhatsApp Web. Lo que sí rompe: **si el teléfono pasa ~14 días sin
+conectarse, WhatsApp desvincula los dispositivos companion** y hay que escanear
+un QR nuevo.
+
+A mano:
+
+```bash
+curl -s $API/instance/connectionState/vetadmin -H "apikey: $KEY"
+```
+
+**Patrón para que la app lo vigile sola** (implementado en Vet-Admin,
+`server/src/whatsapp.js` + `recordatorios.js`; conviene copiarlo en la próxima
+app que use esto):
+
+- Consultar `connectionState` en cada pasada del planificador. Distinguir tres
+  casos, no dos: vinculada, sesión caída, y **Evolution inalcanzable** —
+  contenedor apagado, red mal, apikey equivocada— porque se arreglan distinto.
+- **Avisar en la transición, no en cada pasada.** Con un chequeo cada 5 minutos,
+  una sesión caída un fin de semana son casi 600 mails. Insistir cada tantas
+  horas para que un aviso perdido no deje el problema invisible, y avisar también
+  cuando se recupera.
+- **Con la sesión caída, no intentar mandar.** Si los envíos no se marcan como
+  hechos, salen solos cuando la sesión vuelva.
+- Que falle el aviso (por ejemplo el mail) no puede tumbar el planificador.
 
 ## 4. Cómo la consume una app
 
