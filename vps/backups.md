@@ -8,6 +8,8 @@ Esquema de backup del VPS, en tres piezas que se respaldan distinto porque tiene
 | **Archivos de `/srv/storage`** (estudios, formularios, certificados ARCA, planillas) | [`scripts/backup-storage.sh`](scripts/backup-storage.sh) | `rclone sync` incremental con archivo de borrados | Diaria |
 | **Configuración del VPS** (`.env` con secretos, Nginx, cron, UFW) | [`scripts/backup-config.sh`](scripts/backup-config.sh) | Tarball, 14 copias | Diaria |
 
+Dos corridas por día (3:15 y 14:15) para que la ventana máxima de pérdida sea de ~12 h y no de ~24 h. La segunda **pisa** a la primera: da una copia más fresca, no un segundo punto de restauración — ver sección 8.
+
 Las tres dejan **copia local en `/srv/backups`** y **copia cifrada fuera del VPS**.
 
 ### Cuánto pasado se conserva
@@ -242,8 +244,21 @@ crontab -e
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Backups del VPS + aviso por mail (hora local, America/Argentina/Buenos_Aires)
-15 3 * * * /srv/scripts/backup-all.sh >> /srv/backups/cron.log 2>&1
+15 3  * * * /srv/scripts/backup-all.sh >> /srv/backups/cron.log 2>&1
+15 14 * * * MAIL_WHEN=fallas /srv/scripts/backup-all.sh >> /srv/backups/cron.log 2>&1
 ```
+
+### Por qué dos corridas, y qué da cada una
+
+La de las 3:15 es la principal y **manda el mail siempre**: es el latido diario que confirma que el sistema está vivo. La de las 14:15 corre con `MAIL_WHEN=fallas`, así que **solo avisa si algo sale mal** — si no, no duplica el correo.
+
+Lo que gana la segunda corrida: **la ventana máxima de pérdida baja de ~24 h a ~12 h**. Si el VPS muere a las 13:00, con una sola corrida se pierde todo el trabajo desde las 3:15; con dos, a lo sumo se pierde media jornada.
+
+⚠️ **Lo que NO da: un segundo punto de restauración del mismo día.** Todo se indexa por fecha (`daily/<fecha>`, `config-<fecha>.tar.gz`), así que la corrida de la tarde **pisa** la de la mañana. Verificado: tras la segunda corrida queda **un** directorio diario, con el contenido más reciente.
+
+La consecuencia práctica a tener presente: si alguien borra datos a las 10:00, la corrida de las 14:15 captura el estado ya sin esos datos y sobrescribe la copia buena de la mañana. En ese caso hay que ir a la de **ayer** — que sigue estando, porque se conservan 7 días. Es un costo acotado.
+
+💡 Si en algún momento interesa más *capturar la jornada completa* que *reducir la ventana*, conviene mover la segunda corrida al final del día laboral (ej. `30 19 * * *`) en vez del mediodía: ahí queda respaldado todo lo trabajado, y lo único expuesto es lo que se haga de noche.
 
 La línea `PATH` no es decorativa: cron corre con un PATH mínimo y sin ella `rclone`/`sqlite3`/`docker` pueden no encontrarse, con el backup fallando solo de noche y andando bien a mano.
 
