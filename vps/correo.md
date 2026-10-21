@@ -2,7 +2,7 @@
 
 Buzones reales en el VPS para `contacto@`, `jpreale@` y `soporte@frodosoft.com.ar`, con webmail. Decidido el 21/10/2026.
 
-**Estado: planificado, sin desplegar.** Hay verificaciones previas que lo condicionan — ver sección 1.
+**Estado: sin desplegar, pero habilitado.** Las verificaciones previas se corrieron el 21/10 y salieron bien — ver sección 1.
 
 > Esto es **distinto** del relay de [`mail.md`](mail.md). El relay solo **envía**, lo usan las apps, y seguirá existiendo igual. Esto suma la capacidad de **recibir** y de tener buzones.
 
@@ -18,8 +18,10 @@ Vale dejar registrado el intercambio real: se ahorra la cuota, y se asume el man
 |---|---|---|
 | Puerto 25 saliente | `timeout 5 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -1 <&3'` | ✅ Abierto (21/10): `220 mx.google.com ESMTP` |
 | IP en blocklist.de | `curl -s "https://api.blocklist.de/api.php?ip=179.198.127.11"` | ✅ Limpia: 0 reportes |
-| **IP en Spamhaus** | `dig +short 11.127.198.179.zen.spamhaus.org` | ⬜ **Pendiente** |
-| **PTR de la IP** | `dig +short -x 179.198.127.11` | ⬜ **Pendiente** |
+| IP en Spamhaus ZEN | `dig +short 11.127.198.179.zen.spamhaus.org` | ✅ Vacío = **no listado** (21/10). Ni siquiera en PBL, que es lo habitual en un VPS |
+| PTR de la IP | `dig +short -x 179.198.127.11` | ⚠️ `srv1901284.hstgr.cloud` — genérico, cambiar (ver abajo) |
+
+Al 21/10 el VPS resolvía por `153.92.2.6` (el de Hostinger), con `1.1.1.1` y `8.8.4.4` como respaldo. Importa: si la consulta hubiera salido por uno de esos dos, Spamhaus habría devuelto `127.255.255.254` y el resultado no valdría.
 
 **Spamhaus es la que deciden Gmail y Outlook**, no blocklist.de. Las dos consultas van **desde el VPS**: no sirve hacerlas desde otra máquina, y menos por un resolver público — ver la última fila de la tabla de abajo. Si falta `dig`: `apt-get install -y dnsutils`.
 
@@ -44,7 +46,17 @@ Cómo leer la respuesta de ZEN (la IP va al revés en la consulta: `11.127.198.1
 
 El caso realista es PBL, y ya está contemplado: recibir es directo, enviar es por Mailgun. Lo que sí frena todo es SBL o XBL.
 
-**El PTR** seguramente devuelva `srv1901284.hstgr.cloud`, el hostname genérico de Hostinger. Funciona, pero un PTR genérico suma puntos de spam. Cambiarlo desde el panel de Hostinger a `mx.frodosoft.com.ar`.
+🔎 **Un "vacío" hay que validarlo.** Significa igual "no listado" que "la consulta nunca llegó", y es la respuesta que habilita todo el despliegue. Spamhaus mantiene una entrada de prueba, `127.0.0.2`, listada siempre a propósito:
+
+```bash
+dig +short 2.0.0.127.zen.spamhaus.org     # TIENE que devolver 127.0.0.x
+```
+
+Si eso devuelve vacío, el camino de consulta no funciona y el "no listado" de la IP real no prueba nada.
+
+**El PTR** devuelve `srv1901284.hstgr.cloud`, el hostname genérico de Hostinger. Se cambia desde el panel de Hostinger (*VPS → Configuración → DNS inverso*) a `mx.frodosoft.com.ar`.
+
+Vale aclarar cuánto importa, porque es menos de lo que parece: **el PTR se mira cuando TU servidor se conecta al de otro para entregar**. Con el smarthost de Mailgun (sección 5) esa conexión la hace Mailgun, con su IP y su PTR — el tuyo no participa. Conviene corregirlo igual, porque es gratis y porque queda bien si algún día se envía directo, pero **no es un bloqueante**: no afecta en nada al correo entrante.
 
 ## 2. Dos nombres, no uno
 
@@ -61,24 +73,34 @@ No se usa `mail.frodosoft.com.ar` porque ese nombre ya lo tiene Mailgun para el 
 
 ## 3. Registros de DNS
 
+**Antes de levantar nada** — los dos `A`:
+
 ```
-correo    A      179.198.127.11      Proxied
-mx        A      179.198.127.11      DNS only
+correo    A      179.198.127.11      Proxied     (nube naranja)
+mx        A      179.198.127.11      DNS only    (nube gris)
+```
+
+**Recién al final**, cuando los buzones ya existen:
+
+```
 @         MX     mx.frodosoft.com.ar   (prioridad 10)
+@         TXT    "v=spf1 a:mx.frodosoft.com.ar include:mailgun.org ~all"
+_dmarc    TXT    "v=DMARC1; p=none; rua=mailto:contacto@frodosoft.com.ar"
 ```
+
+🔴 **El MX va último, no primero.** Es el registro que le dice al mundo "mandame correo acá". Puesto antes de que existan los buzones, poste.io rechaza cada mensaje con `550 user unknown` y **el remitente recibe un rebote**: correo perdido de verdad, no demorado. Hoy el apex no tiene MX, así que no hay apuro — el correo a `@frodosoft.com.ar` ya rebota igual.
 
 ⚠️ **El MX del apex es excluyente con Cloudflare Email Routing.** O recibís vos, o recibe Cloudflare y reenvía. No las dos.
 
-Y los registros de autenticación, que son los que deciden si tu correo llega o va a spam:
-
-```
-@        TXT   "v=spf1 a:mx.frodosoft.com.ar include:mailgun.org ~all"
-_dmarc   TXT   "v=DMARC1; p=none; rua=mailto:contacto@frodosoft.com.ar"
-```
-
 El DKIM lo genera poste.io al dar de alta el dominio; se copia de su panel a Cloudflare.
 
-🔴 **Solo puede existir UN registro SPF por dominio.** Si ya hubiera otro en el apex, hay que **fusionarlos en uno**, no agregar un segundo: dos registros SPF se invalidan entre sí y el correo empieza a caer en spam. El `include:mailgun.org` está porque el relay sigue enviando desde el mismo dominio.
+🔴 **Solo puede existir UN registro SPF por dominio.** Antes de agregarlo hay que mirar si ya existe uno en el apex:
+
+```bash
+dig +short TXT frodosoft.com.ar | grep spf
+```
+
+Si aparece otro, hay que **fusionarlos en uno**, no agregar un segundo: dos registros SPF se invalidan entre sí y el correo empieza a caer en spam. El `include:mailgun.org` está porque el relay sigue enviando desde el mismo dominio.
 
 `p=none` en DMARC solo observa, no rechaza. Es el modo correcto para empezar; se endurece a `quarantine` recién con semanas de informes limpios.
 
@@ -86,32 +108,62 @@ El DKIM lo genera poste.io al dar de alta el dominio; se copia de su panel a Clo
 
 Compose: [`correo/docker-compose.yml`](correo/docker-compose.yml). Sitio de Nginx: [`../nginx/correo-frodosoft.conf`](../nginx/correo-frodosoft.conf).
 
-```bash
-# 1. Que nada este escuchando ya en el 25
-ss -tlnp | grep ':25 ' && echo "OCUPADO, resolver antes" || echo "libre"
+El orden importa: **el MX se agrega al final** (ver sección 3), y el sitio de Nginx va *después* de que el contenedor responda, porque si no el `default_server` con `return 444` se come las consultas y el navegador muestra un 520 confuso (pasó el 11/09 con los subdominios admin).
 
-# 2. Storage (bajo /srv/storage para que entre en los backups)
+**Paso 0 — DNS en Cloudflare.** Crear solo los dos registros `A`: `correo` **Proxied** y `mx` **DNS only**. Sin MX todavía.
+
+**Paso 1 — Verificar y levantar:**
+
+```bash
+# El 25 tiene que estar libre. El relay de mail.md NO molesta: publica en
+# 127.0.0.1:2525, no en el 25. Si aparece algo aca, es un Postfix del host.
+ss -tlnp | grep ':25 ' && echo "OCUPADO, resolver antes" || echo "libre"
+ss -tlnp | grep ':8084 ' && echo "8084 OCUPADO" || echo "8084 libre"
+
+# Storage (bajo /srv/storage para que entre en los backups)
 mkdir -p /srv/storage/correo
 
-# 3. Levantar
 cd /srv/infra-notes && git pull origin main
 mkdir -p /srv/docker/correo
 cp vps/correo/docker-compose.yml /srv/docker/correo/
 cd /srv/docker/correo && docker compose up -d
 docker compose logs -f          # la primera arrancada tarda, inicializa todo
+```
 
-# 4. Abrir el 25 en el firewall
+**Paso 2 — Confirmar que responde antes de tocar Nginx:**
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8084/    # 200 o 30x
+```
+
+**Paso 3 — Firewall y Nginx:**
+
+```bash
 ufw allow 25/tcp
 ufw status numbered
 
-# 5. Nginx para el webmail
 cd /srv/infra-notes
 cp nginx/correo-frodosoft.conf /etc/nginx/sites-available/correo-frodosoft
 ln -s /etc/nginx/sites-available/correo-frodosoft /etc/nginx/sites-enabled/correo-frodosoft
 nginx -t && systemctl reload nginx
 ```
 
-Después, en `https://correo.frodosoft.com.ar`: crear el administrador, dar de alta el dominio `frodosoft.com.ar`, copiar el DKIM que genera a Cloudflare, y crear los tres buzones.
+**Paso 4 — Panel.** En `https://correo.frodosoft.com.ar`: crear el administrador, dar de alta el dominio `frodosoft.com.ar`, crear los tres buzones y configurar el smarthost (sección 5).
+
+**Paso 5 — DKIM, SPF, DMARC y MX**, en ese orden, con los valores de la sección 3. El MX último.
+
+**Paso 6 — Probar**, antes de publicar la dirección en la landing:
+
+```bash
+# Que el MX resuelva a la IP del VPS y NO a Cloudflare
+dig +short MX frodosoft.com.ar
+dig +short mx.frodosoft.com.ar          # tiene que dar 179.198.127.11
+
+# Que NO sea open relay: desde afuera del VPS, un envio de un dominio
+# ajeno a otro dominio ajeno tiene que ser RECHAZADO.
+```
+
+Y mandarse un correo real desde Gmail a `contacto@frodosoft.com.ar`, revisar que llegue, responder, y mirar en el Gmail de destino que el encabezado diga `SPF: PASS` y `DKIM: PASS` (*Mostrar original*).
 
 ## 5. Envío: smarthost por Mailgun (recomendado)
 
