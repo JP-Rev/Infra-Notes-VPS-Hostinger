@@ -1,0 +1,52 @@
+# Servidor de correo propio (poste.io) para los buzones de Frodosoft.
+# Ver ../correo.md para el runbook completo, el DNS y las advertencias.
+#
+# Deploy en el VPS:
+#   mkdir -p /srv/storage/correo
+#   cd /srv/docker/correo && docker compose up -d
+#
+# "name:" explicito -- ver plan-multiempresa-y-backups.md seccion 0b para
+# por que es obligatorio en todo compose de este VPS.
+name: correo
+
+services:
+  correo:
+    image: analogic/poste.io:latest
+    container_name: correo
+    restart: unless-stopped
+
+    # El HELO que anuncia al enviar. TIENE que coincidir con el PTR de la IP
+    # y con el nombre al que apunta el MX, o varios filtros lo penalizan.
+    hostname: mx.frodosoft.com.ar
+
+    environment:
+      TZ: "America/Argentina/Buenos_Aires"
+
+      # 🔴 OFF a proposito. poste.io gestiona su propio certificado con
+      # Let's Encrypt usando el puerto 80, que en este VPS lo tiene Nginx.
+      # Con HTTPS=ON pelea por ese puerto y ademas redirige a https por su
+      # cuenta, rompiendo el proxy. Acá el HTTPS lo termina Cloudflare y el
+      # tramo Cloudflare->VPS lo cubre Nginx con el certificado Origin
+      # wildcard (ver ../seguridad.md seccion 1).
+      HTTPS: "OFF"
+
+    ports:
+      # SMTP entrante. Este SI va publico (0.0.0.0): es el unico modo de que
+      # otros servidores puedan entregarte correo. Requiere abrir el 25 en UFW.
+      - "25:25"
+
+      # Webmail + panel de administracion, solo en loopback: sale a Internet
+      # unicamente a traves de Nginx (ver ../../nginx/correo-frodosoft.conf).
+      # 8084 porque 8080, 8081, 8978 y 9443 ya estan tomados -- ver el reparto
+      # de puertos en ../servidor-base.md.
+      - "127.0.0.1:8084:80"
+
+      # NO se publican 110/143/993/465/587 a proposito: este despliegue es
+      # SOLO WEBMAIL. Para usar un cliente de correo (celular, Thunderbird)
+      # harian falta esos puertos Y un certificado publicamente valido, que el
+      # Origin de Cloudflare no es -- ver ../correo.md seccion "Solo webmail".
+
+    volumes:
+      # Buzones, configuracion y logs. Bajo /srv/storage para que entre solo
+      # en el backup diario (ver ../backups.md). Fuera de ahi NO se respalda.
+      - /srv/storage/correo:/data

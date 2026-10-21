@@ -59,6 +59,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `admin-portainer` | `/etc/nginx/sites-available/admin-portainer` | Portainer (`portainer.frodosoft.com.ar`) — ver sección 5 |
 | `admin-filebrowser` | `/etc/nginx/sites-available/admin-filebrowser` | File Browser (`files.frodosoft.com.ar`) — ver sección 5 |
 | `admin-cloudbeaver` | `/etc/nginx/sites-available/admin-cloudbeaver` | CloudBeaver (`db.frodosoft.com.ar`) — ver sección 5 |
+| `correo-frodosoft` | `/etc/nginx/sites-available/correo-frodosoft` | Webmail de poste.io (`correo.frodosoft.com.ar`) — ver [`correo.md`](correo.md). **Sin desplegar** |
 | `admin-tools-index` | `/etc/nginx/sites-available/admin-tools-index` | Página índice con los links a las tres herramientas (`tools.frodosoft.com.ar`) — ver sección 5 |
 | `facturacion-web` | `/etc/nginx/sites-available/facturacion-web` | Sitio por defecto (`server_name _;`). **Devuelve `444`**: ya no sirve ninguna app por IP pelada |
 
