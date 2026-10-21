@@ -521,7 +521,7 @@ El arreglo es el mismo que se le hizo a Monitoreos en septiembre: pasar el puert
 
 ## 4. Ocultar la IP real — replanteado
 
-✅ **El apex `frodosoft.com.ar` pasó a Proxied el 21/10.** Era el último nombre web en gris. Queda registrado el porqué, abajo.
+✅ **El apex `frodosoft.com.ar` y `www` pasaron a Proxied el 21/10.** Eran los últimos nombres web en gris. Queda registrado el porqué, abajo.
 
 ⚠️ Pero la IP **sigue publicada**, ahora por `mx.frodosoft.com.ar`, que está en DNS only desde el 21/10. Ese **es a propósito y no tiene vuelta**: el MX tiene que resolver al VPS porque Cloudflare no proxea SMTP (ver [`correo.md`](correo.md) sección 2). O sea que este paso ya no puede completarse por DNS — la IP es averiguable, punto.
 
@@ -540,7 +540,7 @@ Dos cosas que conviene no olvidar:
 - **No borrar el registro `A` del apex.** Es el ancla de todos los CNAME de los subdominios (`app`, `kinetic`, `vetadmin`, `monitoreos`, `files`, `db`, `portainer`, `tools`). Cambiarle la nube es seguro; borrarlo tira todo abajo.
 - **El certificado Origin ya cubre el apex**: se emitió para `frodosoft.com.ar` **y** `*.frodosoft.com.ar` (sección 1). No hay que reemitir nada cuando se despliegue la landing.
 
-⚠️ Mientras no exista un `server` block con `server_name frodosoft.com.ar`, entrar al apex ahora devuelve **error 520 de Cloudflare** en vez de fallar la conexión. Es el mismo síntoma de la tabla de la sección 1: no hay nada roto, falta el sitio.
+✅ **La landing quedó desplegada el 21/10** (sitio `landing-frodosoft`, ver [`../proyectos/landing.md`](../proyectos/landing.md)), así que el apex ya no da el 520 de Cloudflare que daba sin `server` block. Verificado desde afuera: `https://www.frodosoft.com.ar/` → `200` con `server: cloudflare`, y `https://frodosoft.com.ar/` → `301` a `https://www.frodosoft.com.ar/`. `nslookup` de los dos devuelve IPs de Cloudflare (104.21.x / 172.67.x), no la del VPS.
 
 ## Ver también
 

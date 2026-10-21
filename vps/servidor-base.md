@@ -52,6 +52,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 
 | Sitio | Archivo de sitio | Sirve |
 |---|---|---|
+| `landing-frodosoft` | `/etc/nginx/sites-available/landing-frodosoft` | Landing de Frodosoft (`www.frodosoft.com.ar`; el apex redirige a `www`) — ver `../proyectos/landing.md` |
 | `app-frodosoft` | `/etc/nginx/sites-available/app-frodosoft` | Facturacion-Web, una ruta por empresa (`app.frodosoft.com.ar/<Empresa>/`) — ver `../proyectos/facturacion-web.md` |
 | `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic, una ruta por cliente (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
 | `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
@@ -69,7 +70,7 @@ Retiradas las rutas legacy `/kinetic/<slug>/` que vivían dentro de `facturacion
 
 ⚠️ El modo SSL/TLS es **Full (strict)** desde el 31/08 — antes era "Flexible". **No volver a Flexible**: Nginx ahora escucha en 443 con certificado Origin y redirige el 80, así que Flexible haría que Cloudflare hable HTTP contra un puerto que solo redirige, generando un bucle de redirecciones. Ver [`seguridad.md`](seguridad.md) sección 1.
 
-`frodosoft.com.ar` y `www.frodosoft.com.ar` siguen sin proxy (DNS only), lo que expone la IP real del VPS — pendiente, ver [`seguridad.md`](seguridad.md) sección 4. Desde que el catch-all devuelve `444`, esos dos nombres **ya no sirven contenido**.
+`frodosoft.com.ar` y `www.frodosoft.com.ar` pasaron a **proxied** el 21/10, con la landing (`landing-frodosoft`). El único registro que sigue en DNS only con la IP del VPS es `mx.frodosoft.com.ar`, a propósito: Cloudflare no proxea SMTP — ver [`seguridad.md`](seguridad.md) sección 4.
 
 ### Alta de un subdominio nuevo
 
@@ -218,7 +219,6 @@ ss -tlnp | grep -v '127.0.0.1\|\[::1\]'    # lo que escucha fuera de loopback
 ## 7. Pendientes generales del VPS
 
 - Endurecer acceso SSH (clave, sin password, fail2ban) — configs escritos y validados, **falta desplegarlos**: ver [`seguridad.md`](seguridad.md) sección 3.
-- Proxyar `frodosoft.com.ar` y `www` en Cloudflare (hoy DNS only, exponen la IP real) y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.
 - Poner Cloudflare Access delante de las herramientas admin (hoy Basic Auth sobre HTTPS, que ya es aceptable) — ver [`seguridad.md`](seguridad.md) sección 2.3.
 - Endurecer SSH (clave, sin password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.
 - Ocultar la IP real y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.

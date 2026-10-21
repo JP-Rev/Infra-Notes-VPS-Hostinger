@@ -272,7 +272,7 @@ Checklist actualizado:
 - [x] Storage `clientes` → `frodosoft` renombrado (17/08) — ver sección 3, aunque falta terminar de aplicar el resto de esa sección (Vet-Admin todavía no tiene su carpeta de storage).
 - [x] CloudBeaver de Facturacion-Web re-apuntado al bind mount nuevo (dejó de mirar el volumen viejo congelado).
 - [x] Las rutas legacy `/kinetic/Prueba/` y `/kinetic/VanesaRodriguez/` se sacaron del sitio `facturacion-web` (17/08) — ese sitio ya solo sirve Facturacion-Web, sin mezclar proyectos.
-- [ ] Proxyar en Cloudflare `frodosoft.com.ar` y `www.frodosoft.com.ar` (hoy "DNS only", exponen la IP real) — menor, no urgente.
+- [x] Proxyar en Cloudflare `frodosoft.com.ar` y `www.frodosoft.com.ar` — hecho el 21/10 con la landing. La IP igual queda publicada por `mx.frodosoft.com.ar` (correo, no se puede proxear): ver `vps/seguridad.md` sección 4.
 - [ ] Confirmar que ningún otro contenedor quedó publicado en `0.0.0.0` por error (repasar `docker ps` completo periódicamente).
 
 ## 5. Vet-Admin
