@@ -22,7 +22,8 @@ Vale dejar registrado el intercambio real: se ahorra la cuota, y se asume el man
 | Control de la consulta | `dig +short 2.0.0.127.zen.spamhaus.org` | ✅ `127.0.0.2` `.4` `.10` (21/10) — el camino funciona, el vacío de arriba vale |
 | SPF previo en el apex | `dig +short TXT frodosoft.com.ar \| grep -i spf` | ✅ No hay ninguno (21/10): el nuestro entra sin fusionar |
 | PTR de la IP | `dig +short -x 179.198.127.11` | ⚠️ `srv1901284.hstgr.cloud` — genérico, conviene cambiarlo pero no bloquea (ver abajo) |
-| **RAM disponible** | `free -h` | ⬜ Ver sección 4: poste.io con ClamAV quiere ~1 GB para él solo |
+| RAM disponible | `free -h` | ✅ 6,4 GB libres de 7,8 GB (21/10) — alcanza para ClamAV, se despliega completo |
+| Puertos 25 y 8084 | `ss -tlnp \| grep ':25 '` | ✅ Los dos libres (21/10) |
 
 Al 21/10 el VPS resolvía por `153.92.2.6` (el de Hostinger), con `1.1.1.1` y `8.8.4.4` como respaldo. Importa: si la consulta hubiera salido por uno de esos dos, Spamhaus habría devuelto `127.255.255.254` y el resultado no valdría.
 
@@ -156,6 +157,8 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8084/    # 200 o 30x
 ```
 
 **Paso 3 — Firewall y Nginx:**
+
+⚠️ La regla de UFW es **documentación, no protección**: Docker publica el `25` escribiendo sus propias reglas de iptables, que no pasan por las cadenas de UFW. O sea que el puerto queda abierto apenas levanta el contenedor, con o sin `ufw allow`. Se agrega igual para que `ufw status` refleje la realidad y nadie concluya más adelante que el 25 está cerrado. Ver [`servidor-base.md`](servidor-base.md) sección 6.
 
 ```bash
 ufw allow 25/tcp

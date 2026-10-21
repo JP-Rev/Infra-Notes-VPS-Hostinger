@@ -196,6 +196,23 @@ ss -tlnp | grep 127.0.0.1
 - **UFW está activo**. Reglas al 11/09, verificadas: **solo `22`, `80` y `443`** (IPv4 e IPv6). Los puertos `8443`/`8081`/`8979` de las herramientas admin se borraron al pasar a subdominios. Los puertos internos de cada proyecto (3007, 3008, 3010, 3011, 3020, 4000, etc.) **no** tienen regla propia — no hace falta, porque están en `127.0.0.1` y UFW ni los ve.
 - Las tres apps se sirven **solo por HTTPS**, con HSTS activo, y el tramo Cloudflare→VPS también va cifrado (Full strict). Ya no hay ninguna vía HTTP plana hacia una app: el catch-all devuelve `444`.
 - Los puertos internos de cada proyecto deben quedar vinculados a loopback (`127.0.0.1`), nunca expuestos directamente a Internet.
+
+### 🔴 UFW **no** protege los puertos publicados por Docker
+
+Esto contradice lo que uno esperaría y conviene tenerlo claro antes de publicar cualquier puerto en `0.0.0.0`:
+
+Docker escribe sus propias reglas de iptables (`DOCKER`, en las cadenas `nat`/`FORWARD`). Las reglas de UFW viven en `INPUT`, que **el tráfico hacia un contenedor no atraviesa**. Consecuencia:
+
+- Un `ports: - "8080:80"` queda **accesible desde Internet aunque UFW lo niegue**.
+- Y a la inversa, un `ufw allow` sobre un puerto de contenedor no habilita nada: ya estaba abierto.
+
+Hasta ahora no importó porque **todos** los contenedores de este VPS publican en `127.0.0.1`, donde el problema no existe. El primero que publica en `0.0.0.0` es poste.io con el puerto 25 (ver [`correo.md`](correo.md)), y ahí es deliberado: el correo entrante tiene que llegar de cualquier servidor del mundo.
+
+**La regla práctica:** en este VPS, lo que decide si un puerto está expuesto es el `ports:` del compose, no UFW. Antes de poner un puerto en `0.0.0.0` hay que estar seguro de que se quiere público de verdad. Para auditar lo que está realmente expuesto no alcanza con `ufw status`:
+
+```bash
+ss -tlnp | grep -v '127.0.0.1\|\[::1\]'    # lo que escucha fuera de loopback
+```
 - Los secretos (`JWT_SECRET`, credenciales de base de datos, tokens, etc.) deben mantenerse en archivos `.env` en el servidor y **nunca** incluirse en documentación compartida ni en repositorios.
 
 ## 7. Pendientes generales del VPS
