@@ -21,7 +21,28 @@ Vale dejar registrado el intercambio real: se ahorra la cuota, y se asume el man
 | **IP en Spamhaus** | `dig +short 11.127.198.179.zen.spamhaus.org` | ⬜ **Pendiente** |
 | **PTR de la IP** | `dig +short -x 179.198.127.11` | ⬜ **Pendiente** |
 
-**Spamhaus es la que deciden Gmail y Outlook**, no blocklist.de. Interesa sobre todo la lista PBL, donde los proveedores marcan rangos que "no deberían enviar correo directo" — muchos rangos de VPS están ahí por defecto. Sin salida = no listado. Si devuelve `127.0.0.x`, sí lo está, y conviene usar Mailgun como smarthost (sección 5) o replantear.
+**Spamhaus es la que deciden Gmail y Outlook**, no blocklist.de. Las dos consultas van **desde el VPS**: no sirve hacerlas desde otra máquina, y menos por un resolver público — ver la última fila de la tabla de abajo. Si falta `dig`: `apt-get install -y dnsutils`.
+
+```bash
+# Con que resolver pregunta el VPS (importa para Spamhaus)
+resolvectl status | grep -i 'dns server' || cat /etc/resolv.conf
+
+dig +short     11.127.198.179.zen.spamhaus.org   # vacio = no listado
+dig +short TXT 11.127.198.179.zen.spamhaus.org   # el motivo, si esta listado
+dig +short -x  179.198.127.11                    # PTR actual
+```
+
+Cómo leer la respuesta de ZEN (la IP va al revés en la consulta: `11.127.198.179`):
+
+| Respuesta | Lista | Qué significa | Qué hacer |
+|---|---|---|---|
+| *(vacío)* | — | No listado | Seguir con el despliegue |
+| `127.0.0.2` `.3` | SBL / CSS | La IP tiene historial de spam | 🔴 No desplegar envío directo; Mailgun como smarthost y pedir baja |
+| `127.0.0.4`–`.7` | XBL | Máquina comprometida o proxy abierto | 🔴 Revisar el VPS antes que el correo |
+| `127.0.0.10` `.11` | **PBL** | "Este rango no debería enviar correo directo" | ⚠️ Muy común en VPS. **No bloquea el plan**: se envía por el smarthost de Mailgun (sección 5), que era la recomendación igual |
+| `127.255.255.252` `.254` `.255` | — | La consulta se hizo por un resolver público (8.8.8.8, 1.1.1.1) o sin permiso | El resultado **no vale**; repetir con el resolver del proveedor |
+
+El caso realista es PBL, y ya está contemplado: recibir es directo, enviar es por Mailgun. Lo que sí frena todo es SBL o XBL.
 
 **El PTR** seguramente devuelva `srv1901284.hstgr.cloud`, el hostname genérico de Hostinger. Funciona, pero un PTR genérico suma puntos de spam. Cambiarlo desde el panel de Hostinger a `mx.frodosoft.com.ar`.
 
