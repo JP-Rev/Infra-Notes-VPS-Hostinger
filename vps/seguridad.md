@@ -9,7 +9,7 @@ Documento de trabajo. Se va completando por pasos; cada uno es independiente y v
 | 1. HTTPS de punta a punta (Cloudflare → origen) | ✅ **Hecho y verificado** — Full (strict), HSTS activo, catch-all cerrado |
 | 2. Herramientas admin por subdominio | ✅ **Hecho y verificado** — sitio viejo retirado, puertos cerrados en UFW, contraseña rotada |
 | 3. SSH y fail2ban | 📝 Configs escritos y validados — **sin desplegar** |
-| 4. Ocultar la IP real | ⬜ Sin empezar |
+| 4. Ocultar la IP real | 🟡 Apex pasado a Proxied (21/10) — pero `mx` la publica a propósito, así que el objetivo cambió: ver sección 4 |
 
 **Los pasos 1 y 2 están cerrados.** UFW quedó con `22`, `80` y `443` únicamente (verificado el 11/09), el sitio `admin-tools` retirado y nada escuchando en `8443`/`8081`/`8979`.
 
@@ -459,19 +459,28 @@ Probado contra **OpenSSH 9.6p1** y **fail2ban 1.0.2** (las versiones de Ubuntu 2
 
 ⚠️ El drop-in va en `/etc/ssh/sshd_config.d/` en vez de editar `sshd_config`: ese directorio se incluye en la **primera línea** del archivo principal, y sshd usa el **primer** valor que encuentra para cada opción. O sea que lo del drop-in gana, sin tener que modificar el archivo del sistema (que además se pisa en cada actualización).
 
-## 4. Ocultar la IP real — pendiente
+## 4. Ocultar la IP real — replanteado
 
-- `frodosoft.com.ar` y `www` siguen en "DNS only" (nube gris): exponen la IP del VPS, lo que permite saltear Cloudflare.
-- Desde el 21/10 se suma `mx.frodosoft.com.ar`, también en DNS only. Ese **es a propósito y no tiene vuelta**: el MX tiene que resolver al VPS porque Cloudflare no proxea SMTP (ver [`correo.md`](correo.md) sección 2). O sea que la IP queda publicada igual, y pasar el apex a naranja ya no la oculta — lo que sí hace es proteger el tráfico web.
-- Con la IP conocida, alguien puede pegarle al origen directamente. El paso 1 ya cerró el catch-all, pero la defensa completa es **restringir Nginx a los rangos de IP de Cloudflare** (o activar Authenticated Origin Pulls, donde Cloudflare presenta un certificado de cliente y el origen rechaza a cualquier otro). ⚠️ Si se hace, hay que **exceptuar el puerto 25**: el correo entrante llega de servidores de todo el mundo, no de Cloudflare.
+✅ **El apex `frodosoft.com.ar` pasó a Proxied el 21/10.** Era el último nombre web en gris. Queda registrado el porqué, abajo.
 
-### 🔴 El apex pasa a ser bloqueante cuando se publique la landing
+⚠️ Pero la IP **sigue publicada**, ahora por `mx.frodosoft.com.ar`, que está en DNS only desde el 21/10. Ese **es a propósito y no tiene vuelta**: el MX tiene que resolver al VPS porque Cloudflare no proxea SMTP (ver [`correo.md`](correo.md) sección 2). O sea que este paso ya no puede completarse por DNS — la IP es averiguable, punto.
 
-Hasta ahora `frodosoft.com.ar` no servía nada: cae en el `default_server` que hace `return 444`, así que el "DNS only" era solo exposición de IP. Con la landing de `FrodoSoft-Branding` apuntada ahí, deja de ser teórico:
+Lo que queda, entonces, no es esconder la IP sino **que no sirva de nada conocerla**: el paso 1 cerró el catch-all, y la defensa completa es **restringir Nginx a los rangos de IP de Cloudflare** (o activar Authenticated Origin Pulls, donde Cloudflare presenta un certificado de cliente y el origen rechaza a cualquier otro).
 
-**El certificado Origin de Cloudflare lo firma una CA que ningún navegador conoce.** Sirve únicamente para el tramo Cloudflare → VPS. Con el apex en gris, el navegador del visitante habla directo con Nginx, recibe ese certificado y muestra la pantalla roja de "conexión no privada" a pantalla completa. La landing quedaría inusable por HTTPS.
+🔴 Si se hace, hay que **exceptuar el puerto 25**: el correo entrante llega de servidores de todo el mundo, no de Cloudflare. Una regla que filtre todo lo que no sea Cloudflare dejaría al VPS sin recibir correo, y el síntoma sería "no me llegan los mails", difícil de asociar con un cambio en el firewall.
 
-**Hay que pasar `frodosoft.com.ar` a Proxied (nube naranja) antes de publicarla.** Es seguro: todos los subdominios son CNAME a este nombre y ya están en naranja; Cloudflare sigue la cadena hasta la IP de origen igual. Lo que **no** hay que hacer es borrar el registro `A` del apex — es el ancla de todos esos CNAME.
+### Por qué el apex no podía quedarse en gris
+
+Hasta el 21/10 `frodosoft.com.ar` no servía nada: caía en el `default_server` que hace `return 444`, así que el gris era solo exposición de IP. Con la landing de `FrodoSoft-Branding` apuntada ahí, dejaba de ser teórico:
+
+**El certificado Origin de Cloudflare lo firma una CA que ningún navegador conoce.** Sirve únicamente para el tramo Cloudflare → VPS. Con el apex en gris, el navegador del visitante hablaba directo con Nginx, recibía ese certificado y mostraba la pantalla roja de "conexión no privada" a pantalla completa. La landing habría quedado inusable por HTTPS.
+
+Dos cosas que conviene no olvidar:
+
+- **No borrar el registro `A` del apex.** Es el ancla de todos los CNAME de los subdominios (`app`, `kinetic`, `vetadmin`, `monitoreos`, `files`, `db`, `portainer`, `tools`). Cambiarle la nube es seguro; borrarlo tira todo abajo.
+- **El certificado Origin ya cubre el apex**: se emitió para `frodosoft.com.ar` **y** `*.frodosoft.com.ar` (sección 1). No hay que reemitir nada cuando se despliegue la landing.
+
+⚠️ Mientras no exista un `server` block con `server_name frodosoft.com.ar`, entrar al apex ahora devuelve **error 520 de Cloudflare** en vez de fallar la conexión. Es el mismo síntoma de la tabla de la sección 1: no hay nada roto, falta el sitio.
 
 ## Ver también
 
