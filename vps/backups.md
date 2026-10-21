@@ -478,7 +478,6 @@ El punto de la última fila importa: si el problema es la cuenta de Hostinger (i
 
 ## 11. Qué NO cubre este esquema todavía
 
-- 🔴 **`gestionagricola` no está cubierta.** Su base vive en `/storage/gestionagricola/` (raíz del sistema), fuera del árbol que recorren los scripts. Detectado el 21/10 — ver sección 13. Es el agujero abierto más grave: datos de cliente sin ninguna copia.
 - **Prueba de restore real**: nadie restauró todavía una base desde un backup de producción. Hasta que eso pase, el esquema está verificado en pruebas pero no en la realidad. Es el pendiente más importante de la lista.
 - **Las claves privadas SSH** no se respaldan a propósito (`backup-config.sh` guarda solo `authorized_keys`). Si se pierde el VPS, se generan nuevas.
 - **El aviso por mail depende del propio VPS**: si el servidor está caído o el relay roto, no llega ni el mail de error. Detecta backups fallidos, no un VPS muerto. Para eso sirve notar la ausencia del mail diario (ver `MAIL_WHEN` en la sección 8) o un monitoreo externo.
@@ -530,7 +529,7 @@ Era el mismo tipo de bug que ya se había corregido en la rotación; no se detec
 
 Esto no era hipotético: **Vet-Admin tenía como default `STORAGE_ROOT_HOST=../storage/vet-admin`**, una ruta *relativa* que en el VPS resolvía a `/srv/docker/storage/vet-admin` — fuera del árbol de backup. Se corrigió el 28/08 (default ahora `/srv/storage/vetadmin`) antes de que hubiera archivos reales ahí. La base de Vet-Admin sigue siendo la otra excepción pendiente (volumen Docker).
 
-### 🔴 Y volvió a pasar: `gestionagricola` (21/10/2026)
+### Y volvió a pasar: `gestionagricola` (21/10/2026) — resuelto el mismo día
 
 Esta vez con datos reales de un cliente adentro, y durante casi seis semanas.
 
@@ -555,6 +554,46 @@ done
 ```
 
 Conviene correrlo cada vez que se suma una app al VPS. Es la única forma de ver un dato persistente que quedó fuera del paraguas.
+
+#### Cómo terminó
+
+La app **no estaba en uso**: había quedado corriendo tras la migración de septiembre, cuando Monitoreos la reemplazó. Lo que se veía en los logs (`Cierre semanal: 414 pendiente(s) marcados`) era un trabajo automático interno, no gente usándola. Así que no se migró: se retiró.
+
+1. `docker stop gestionagricola` — el cierre limpio consolidó el WAL en el `.db` (se verificó: después del stop ya no quedaban `-wal` ni `-shm`).
+2. Snapshot con la API `.backup` + `PRAGMA integrity_check` → `ok`.
+3. Se empaquetó todo —snapshot, archivos crudos y un `LEEME.txt` con el contexto— en:
+
+   ```
+   /srv/storage/_archivo/gestionagricola-2026-10-21.tar.gz     (274 KB)
+   ```
+
+4. Se corrió `backup-all.sh` a mano y se **verificó que llegó a OneDrive** con `backup-listar.sh storage _archivo`, *antes* de borrar nada.
+5. Recién entonces: `docker rm`, `rm -rf /storage`, y el puerto 1008 quedó cerrado.
+
+La imagen `rivara-gestionagricola:local` se conserva a propósito, por si en algún momento hace falta volver a levantarla; se saca con la limpieza general de imágenes viejas.
+
+**Por qué el archivo está en `/srv/storage/_archivo/` y como `.tar.gz`:** bajo `/srv/storage` para que el sync nocturno lo mantenga cifrado en OneDrive, y comprimido en vez de un `.db` suelto para que el descubrimiento automático no lo tome como una base viva y lo liste todos los días en el mail.
+
+Para recuperarlo:
+
+```bash
+tar xzf /srv/storage/_archivo/gestionagricola-2026-10-21.tar.gz -C /tmp
+sqlite3 /tmp/gestionagricola-archivo/gestionagricola.db ".tables"
+```
+
+### Limpieza de copias manuales dentro del storage (21/10/2026)
+
+La misma corrida mostró que `/srv/storage/monitoreos-rivara/` tenía tres `.db` que no eran bases de la app sino **copias manuales** que alguien dejó ahí:
+
+```
+monitoreos-rivara__antes-2026-10-01
+monitoreos-rivara__backup-2026-10-07
+monitoreos-rivara__backup-antes-de-emails
+```
+
+El descubrimiento automático no puede distinguirlas de una base viva, así que se respaldaban todos los días, se subían a OneDrive y aparecían en el mail. Backups de backups. Se borraron.
+
+🔴 **Corolario de la convención: `/srv/storage` es para datos vivos, no para guardar copias.** Una copia manual ahí se multiplica —entra en los 7 diarios y los 4 semanales— y le resta legibilidad al informe diario, que es lo que permite notar un problema real. Si hace falta guardar algo a mano, va a `/srv/storage/_archivo/` y comprimido, como el caso de arriba.
 
 ### Volúmenes Docker que hoy quedan afuera
 

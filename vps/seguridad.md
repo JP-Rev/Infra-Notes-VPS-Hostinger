@@ -10,7 +10,7 @@ Documento de trabajo. Se va completando por pasos; cada uno es independiente y v
 | 2. Herramientas admin por subdominio | ✅ **Hecho y verificado** — sitio viejo retirado, puertos cerrados en UFW, contraseña rotada |
 | 3. SSH y fail2ban | 📝 Configs escritos y validados — **sin desplegar** |
 | Herramientas admin = root | ⚠️ Deliberado, pero hoy detrás de solo una Basic Auth — ver sección 2b |
-| 🔴 `gestionagricola` en HTTP público | Detectado el 21/10 — ver sección 2c |
+| `gestionagricola` en HTTP público | ✅ **Cerrado el 21/10** — app retirada y datos archivados, ver sección 2c |
 | 4. Ocultar la IP real | 🟡 Apex pasado a Proxied (21/10) — pero `mx` la publica a propósito, así que el objetivo cambió: ver sección 4 |
 
 **Los pasos 1 y 2 están cerrados.** UFW quedó con `22`, `80` y `443` únicamente (verificado el 11/09), el sitio `admin-tools` retirado y nada escuchando en `8443`/`8081`/`8979`.
@@ -506,18 +506,35 @@ Dos cosas que se confirmaron buscando otra:
 1. **La documentación no es evidencia de lo que está corriendo.** `docker inspect` sí. La auditoría de montajes de [`backups.md`](backups.md) sección 13 sirve igual para seguridad que para backups.
 2. **El árbol de trabajo del VPS puede tener cambios sin commitear.** `/srv/infra-notes` es un clon real donde se edita; el 21/10 tenía dos compose modificados y un `.env` sin ignorar. Antes de dar por cierto un archivo del repo, conviene un `git status` en el servidor.
 
-## 2c. 🔴 `gestionagricola` servida en HTTP plano a Internet (21/10/2026)
+## 2c. ✅ `gestionagricola` servida en HTTP plano a Internet — cerrado (21/10/2026)
 
-Encontrada en la misma auditoría. La app **Gestión Agrícola** (Compañía Agrícola Rivara) publica `0.0.0.0:1008->80/tcp`: fuera de Nginx, fuera de Cloudflare, **sin HTTPS**. Usuario, contraseña y cookie de sesión viajan en texto plano.
+Encontrada en la auditoría de montajes. La app **Gestión Agrícola** (Compañía Agrícola Rivara) publicaba `0.0.0.0:1008->80/tcp`: fuera de Nginx, fuera de Cloudflare, **sin HTTPS**. Usuario, contraseña y cookie de sesión viajaban en texto plano. Heredó el `1008` de la intranet Rivara, donde era una red privada y tenía sentido; en Internet, no.
 
-Heredó el `1008` de la intranet Rivara, donde era una red privada y tenía sentido. En Internet, no.
+**Resuelto retirándola**, no migrándola: había quedado corriendo tras la migración de septiembre, cuando Monitoreos la reemplazó, y nadie la usaba. Los datos quedaron archivados y verificados en OneDrive antes de borrar — el procedimiento completo está en [`backups.md`](backups.md) sección 13.
 
-Dos cosas que este caso deja claras:
+Tres cosas que este caso deja como aprendizaje, y que valen más que el arreglo:
 
-- **UFW no la protegía ni podía.** Solo permite 22/80/443, pero Docker publica sus puertos escribiendo iptables por fuera de las cadenas de UFW — ver [`servidor-base.md`](servidor-base.md) sección 6.
-- **No estaba documentada en ningún lado**, así que ninguna revisión basada en los documentos la habría encontrado. Tampoco entraba en los backups (ver [`backups.md`](backups.md) sección 13).
+- **UFW no la protegía ni podía.** Solo permite 22/80/443, pero Docker publica sus puertos escribiendo iptables por fuera de las cadenas de UFW — ver [`servidor-base.md`](servidor-base.md) sección 6. En este VPS, lo que decide si un puerto está expuesto es el `ports:` del compose.
+- **No estaba documentada en ningún lado**, así que ninguna revisión basada en estos documentos la habría encontrado nunca. La auditoría tuvo que partir de `docker inspect`.
+- **Nadie la apagó al migrar.** Reemplazar una app no es solo levantar la nueva; la vieja sigue corriendo, escuchando y acumulando datos sin que nadie la mire. Vale agregarlo a cualquier migración futura: dar de baja explícitamente lo que quedó atrás.
 
-El arreglo es el mismo que se le hizo a Monitoreos en septiembre: pasar el puerto a `127.0.0.1`, mover los datos bajo `/srv/storage`, sitio de Nginx, CNAME proxied en Cloudflare, y documentarla como proyecto.
+### Qué revisar al sumar una app al VPS
+
+Esta auditoría conviene repetirla cada vez, porque las tres fallas de arriba habrían aparecido el primer día:
+
+```bash
+# 1. Que esta realmente expuesto (no alcanza con "ufw status")
+ss -tlnp | grep -v '127.0.0.1\|\[::1\]'
+
+# 2. Donde persiste sus datos cada contenedor
+for c in $(docker ps --format '{{.Names}}'); do
+  printf '\n== %s\n' "$c"
+  docker inspect "$c" --format '{{range .Mounts}}   {{.Type}}  {{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+done
+
+# 3. Que el checkout del repo en el VPS no tenga cambios sin subir
+cd /srv/infra-notes && git status --short
+```
 
 ## 4. Ocultar la IP real — replanteado
 
