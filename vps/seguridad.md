@@ -462,7 +462,16 @@ Probado contra **OpenSSH 9.6p1** y **fail2ban 1.0.2** (las versiones de Ubuntu 2
 ## 4. Ocultar la IP real — pendiente
 
 - `frodosoft.com.ar` y `www` siguen en "DNS only" (nube gris): exponen la IP del VPS, lo que permite saltear Cloudflare.
-- Con la IP conocida, alguien puede pegarle al origen directamente. El paso 1 ya cerró el catch-all, pero la defensa completa es **restringir Nginx a los rangos de IP de Cloudflare** (o activar Authenticated Origin Pulls, donde Cloudflare presenta un certificado de cliente y el origen rechaza a cualquier otro).
+- Desde el 21/10 se suma `mx.frodosoft.com.ar`, también en DNS only. Ese **es a propósito y no tiene vuelta**: el MX tiene que resolver al VPS porque Cloudflare no proxea SMTP (ver [`correo.md`](correo.md) sección 2). O sea que la IP queda publicada igual, y pasar el apex a naranja ya no la oculta — lo que sí hace es proteger el tráfico web.
+- Con la IP conocida, alguien puede pegarle al origen directamente. El paso 1 ya cerró el catch-all, pero la defensa completa es **restringir Nginx a los rangos de IP de Cloudflare** (o activar Authenticated Origin Pulls, donde Cloudflare presenta un certificado de cliente y el origen rechaza a cualquier otro). ⚠️ Si se hace, hay que **exceptuar el puerto 25**: el correo entrante llega de servidores de todo el mundo, no de Cloudflare.
+
+### 🔴 El apex pasa a ser bloqueante cuando se publique la landing
+
+Hasta ahora `frodosoft.com.ar` no servía nada: cae en el `default_server` que hace `return 444`, así que el "DNS only" era solo exposición de IP. Con la landing de `FrodoSoft-Branding` apuntada ahí, deja de ser teórico:
+
+**El certificado Origin de Cloudflare lo firma una CA que ningún navegador conoce.** Sirve únicamente para el tramo Cloudflare → VPS. Con el apex en gris, el navegador del visitante habla directo con Nginx, recibe ese certificado y muestra la pantalla roja de "conexión no privada" a pantalla completa. La landing quedaría inusable por HTTPS.
+
+**Hay que pasar `frodosoft.com.ar` a Proxied (nube naranja) antes de publicarla.** Es seguro: todos los subdominios son CNAME a este nombre y ya están en naranja; Cloudflare sigue la cadena hasta la IP de origen igual. Lo que **no** hay que hacer es borrar el registro `A` del apex — es el ancla de todos esos CNAME.
 
 ## Ver también
 

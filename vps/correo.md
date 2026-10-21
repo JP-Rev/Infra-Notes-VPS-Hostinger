@@ -105,6 +105,8 @@ dig +short TXT frodosoft.com.ar | grep spf
 
 Si aparece otro, hay que **fusionarlos en uno**, no agregar un segundo: dos registros SPF se invalidan entre sí y el correo empieza a caer en spam. El `include:mailgun.org` está porque el relay sigue enviando desde el mismo dominio.
 
+⚠️ Y dice `a:mx.frodosoft.com.ar`, **no `a` a secas**, a propósito. `a` pelado significa "las IP del `A` del apex", y el apex va proxied: eso autorizaría a *todo Cloudflare* a enviar en nombre del dominio — decenas de miles de servidores ajenos. El SPF tiene que nombrar el host que realmente envía.
+
 `p=none` en DMARC solo observa, no rechaza. Es el modo correcto para empezar; se endurece a `quarantine` recién con semanas de informes limpios.
 
 ## 4. Despliegue
