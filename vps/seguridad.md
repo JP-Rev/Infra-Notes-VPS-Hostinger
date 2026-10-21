@@ -9,7 +9,7 @@ Documento de trabajo. Se va completando por pasos; cada uno es independiente y v
 | 1. HTTPS de punta a punta (Cloudflare → origen) | ✅ **Hecho y verificado** — Full (strict), HSTS activo, catch-all cerrado |
 | 2. Herramientas admin por subdominio | ✅ **Hecho y verificado** — sitio viejo retirado, puertos cerrados en UFW, contraseña rotada |
 | 3. SSH y fail2ban | 📝 Configs escritos y validados — **sin desplegar** |
-| 🔴 File Browser montaba `/` | Detectado el 21/10 — ver sección 2b |
+| Herramientas admin = root | ⚠️ Deliberado, pero hoy detrás de solo una Basic Auth — ver sección 2b |
 | 🔴 `gestionagricola` en HTTP público | Detectado el 21/10 — ver sección 2c |
 | 4. Ocultar la IP real | 🟡 Apex pasado a Proxied (21/10) — pero `mx` la publica a propósito, así que el objetivo cambió: ver sección 4 |
 
@@ -461,33 +461,50 @@ Probado contra **OpenSSH 9.6p1** y **fail2ban 1.0.2** (las versiones de Ubuntu 2
 
 ⚠️ El drop-in va en `/etc/ssh/sshd_config.d/` en vez de editar `sshd_config`: ese directorio se incluye en la **primera línea** del archivo principal, y sshd usa el **primer** valor que encuentra para cada opción. O sea que lo del drop-in gana, sin tener que modificar el archivo del sistema (que además se pisa en cada actualización).
 
-## 2b. 🔴 File Browser montaba la raíz del sistema (21/10/2026)
+## 2b. Las herramientas admin equivalen a root, y eso es deliberado
 
-El `docker-compose.yml` versionado decía `- /srv:/srv`. El contenedor que estaba corriendo tenía `- /:/srv`. **Nunca se recreó después de corregir el archivo**, así que el repo decía una cosa y la máquina hacía otra durante semanas.
+### Qué se encontró el 21/10 y qué no
+
+File Browser monta `/` (la raíz del sistema) en `/srv`, no `/srv:/srv`, y corre como `user: "0:0"`:
 
 ```bash
 docker exec filebrowser ls /srv
 # bin boot dev etc home lib ... root srv storage sys tmp usr var
 ```
 
-File Browser corre como `user: "0:0"`. Con ese montaje, entrar a `files.frodosoft.com.ar` daba **lectura y escritura de todo el VPS como root**:
+Al descubrirlo pareció una deriva entre el repo y la máquina, porque el `docker-compose.yml` versionado decía `/srv:/srv`. **No lo era.** El archivo en el VPS tenía la decisión escrita en su encabezado, fechada el **13/08/2026**: acceso al filesystem completo, a propósito, para poder administrar todo el servidor desde el navegador. Lo que faltó fue commitearlo, así que el repo quedó con una versión anterior. Ya está reconciliado.
 
-| Qué quedaba expuesto | Por qué importa |
+Vale dejarlo claro para que una auditoría futura no lo vuelva a tratar como un bug: **el montaje de `/` es intencional.** Lo mismo Portainer con el socket de Docker — desde su interfaz, crear un contenedor que monte `/` es cuestión de un formulario.
+
+### Lo que sí hay que mirar
+
+Las dos herramientas equivalen a root. Lo que cambió desde agosto no es su alcance sino **la puerta**: cuando se tomó la decisión, se entraba por túnel SSH o por el puerto 8081. Desde el 11/09 están en subdominios públicos, y lo único que las separa de Internet es **una contraseña de Basic Auth**.
+
+Lo que esa contraseña protege:
+
+| Qué | Por qué importa |
 |---|---|
 | `/root/.config/rclone/rclone.conf` | La contraseña del crypt: **descifra todos los backups de OneDrive** |
 | `/root/.ssh/` | Claves privadas. Y con escritura, agregar una `authorized_key` es root en la máquina |
 | `/srv/docker/*/.env` | `JWT_SECRET` de cada app, credenciales de Mailgun |
 | `/etc/shadow`, `/etc/nginx/.htpasswd_admin_tools` | Hashes de contraseñas |
 
-O sea que la Basic Auth de Nginx era, en la práctica, lo único entre Internet y el control total del servidor — incluidos los backups, que son justamente el plan B si el servidor cae.
+El renglón de rclone es el que más pesa, y conviene verlo de frente: **el mismo acceso que compromete el servidor compromete las copias de seguridad.** Un backup sirve de plan B cuando sobrevive al desastre del que te protege; si una sola contraseña abre las dos cosas, deja de ser independiente.
 
-**Lo que hay que aprender de esto, más allá del arreglo:** corregir un compose en el repo no cambia nada hasta el `up -d`. La única fuente de verdad sobre qué está expuesto es `docker inspect` contra lo que está corriendo. La auditoría de montajes de [`backups.md`](backups.md) sección 13 sirve igual para esto.
+🔴 **La mitigación que no obliga a resignar el alcance es [Cloudflare Access](#) delante de los cuatro subdominios admin** (ya figuraba como pendiente en la sección 2). Agrega un factor real —login con Google o código por mail— sin tocar el montaje ni la comodidad de administrar todo desde el navegador. Es el cambio de mayor efecto por menor esfuerzo que queda en este documento.
 
-```bash
-cd /srv/infra-notes && git pull origin main
-cd vps/filebrowser && docker compose up -d --force-recreate
-docker exec filebrowser ls /srv      # debe listar docker/storage/backups/scripts y NADA de etc
-```
+Alternativa más barata y menos cómoda: sacar los subdominios y volver al túnel SSH. Conserva el acceso total y lo vuelve inalcanzable desde Internet, a costa de tener que abrir un túnel cada vez.
+
+### ⚠️ File Browser está archivado
+
+El proyecto no recibe releases ni parches de seguridad **desde el 01/09/2026**. Para una herramienta con este nivel de acceso, es un problema que crece solo con el tiempo: cualquier vulnerabilidad que se publique de acá en adelante no se va a arreglar nunca. Vale evaluar reemplazo, o al menos que Cloudflare Access quede adelante antes que eso.
+
+### Lo que este episodio deja como método
+
+Dos cosas que se confirmaron buscando otra:
+
+1. **La documentación no es evidencia de lo que está corriendo.** `docker inspect` sí. La auditoría de montajes de [`backups.md`](backups.md) sección 13 sirve igual para seguridad que para backups.
+2. **El árbol de trabajo del VPS puede tener cambios sin commitear.** `/srv/infra-notes` es un clon real donde se edita; el 21/10 tenía dos compose modificados y un `.env` sin ignorar. Antes de dar por cierto un archivo del repo, conviene un `git status` en el servidor.
 
 ## 2c. 🔴 `gestionagricola` servida en HTTP plano a Internet (21/10/2026)
 

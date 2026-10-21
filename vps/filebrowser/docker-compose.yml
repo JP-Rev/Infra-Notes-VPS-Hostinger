@@ -1,34 +1,35 @@
-# File Browser — explorador de archivos web con acceso a /srv
-# (todos los proyectos: código, storage persistente, backups, scripts).
+# File Browser — explorador de archivos web con acceso al filesystem
+# COMPLETO del host (/), en lectura y escritura. Decisión explícita
+# (13/08/2026) para poder administrar todo el VPS desde acá, no solo
+# /srv. Puede ver/editar/borrar CUALQUIER archivo del sistema operativo
+# (claves SSH del servidor, unidades systemd, certificados, storage de
+# clientes de facturacion-web, etc.). Tratarlo como una sesión root.
 #
-# Acceso: https://files.frodosoft.com.ar, detrás de Cloudflare y con Basic
-# Auth en Nginx como segunda capa. Ver ../../nginx/admin-filebrowser.conf.
+# Acceso: https://files.frodosoft.com.ar, por Cloudflare y con HTTP Basic
+# Auth en Nginx como segunda capa (ver ../../nginx/admin-filebrowser.conf).
+# También por túnel SSH, que no depende de Nginx ni de la Basic Auth:
+#   ssh -L 8080:127.0.0.1:8080 root@179.198.127.11
+#   luego abrir http://127.0.0.1:8080 en el navegador local
 #
-# 🔴 INCIDENTE 21/10/2026 -- LEER ANTES DE TOCAR EL BIND DE ABAJO.
+# La imagen actual YA NO usa admin/admin por defecto: genera una
+# password aleatoria en el primer arranque (queda en `docker logs
+# filebrowser`). Para resetearla ver ../servidor-base.md, sección
+# "Herramientas de administración" (la API REST no acepta el token de
+# login en esta versión; hay que usar el CLI del binario con el
+# contenedor detenido).
 #
-# El contenedor que estaba corriendo tenia montado "/ : /srv", es decir la
-# RAIZ DEL SISTEMA, no /srv. Se detecto con:
+# ⚠️ El proyecto está ARCHIVADO desde el 2026-09-01 (sin más releases
+# ni parches de seguridad) — evaluar alternativa dado el nivel de
+# acceso que tiene. Ver ../servidor-base.md.
 #
-#   docker exec filebrowser ls /srv     # listaba etc, root, var, proc...
-#
-# Con eso, cualquiera que entrara a files.frodosoft.com.ar leia y escribia
-# todo el VPS, y ademas como root (user: "0:0"):
-#
-#   /root/.config/rclone/rclone.conf  -> la clave del crypt: descifra TODOS
-#                                        los backups de OneDrive
-#   /root/.ssh/                       -> claves privadas, y con escritura,
-#                                        agregar una authorized_key = root
-#   /srv/docker/*/.env                -> JWT_SECRET de cada app, credenciales
-#   /etc/shadow, /etc/nginx/.htpasswd_admin_tools
-#
-# Este archivo ya decia "/srv:/srv", pero el contenedor nunca se recreo
-# despues de corregirlo: seguia con el montaje viejo. La leccion es que
-# arreglar el compose en el repo NO arregla nada hasta el up -d, y que un
-# "docker inspect" de lo que esta corriendo es la unica fuente de verdad.
-#
-# Para verificar que quedo bien, despues de recrear:
-#   docker exec filebrowser ls /srv     # tiene que listar docker, storage,
-#                                       # backups, scripts -- y NADA de etc/root
+# 🔴 LO QUE PROTEGE ESTE SERVICIO ES LA BASIC AUTH, Y NADA MÁS.
+# Con el montaje de "/" y user 0:0, quien pase esa contraseña tiene el
+# VPS entero: puede leer /root/.config/rclone/rclone.conf (la clave del
+# crypt, que descifra TODOS los backups de OneDrive) y escribir en
+# /root/.ssh/authorized_keys. El backup deja de ser el plan B si el
+# mismo acceso que compromete el servidor compromete las copias.
+# La mitigación que no obliga a resignar el alcance es poner Cloudflare
+# Access delante del subdominio — ver ../seguridad.md sección 2b.
 #
 # "name:" explicito -- ver plan-multiempresa-y-backups.md seccion 0b para
 # por que es obligatorio en todo compose de este VPS.
@@ -40,22 +41,28 @@ services:
     container_name: filebrowser
     restart: unless-stopped
 
-    # Corre como root para poder leer el storage de las apps, que pertenece a
-    # los usuarios de cada contenedor. Es justamente lo que hace que el bind
-    # de abajo importe tanto.
+    # root, para poder leer el storage de las apps, que pertenece a los
+    # usuarios de cada contenedor.
     user: "0:0"
 
     ports:
       - "127.0.0.1:8080:80"
 
     volumes:
-      # 🔴 /srv, JAMAS "/". Ver el incidente del 21/10 en el encabezado.
-      - /srv:/srv
-      - filebrowser_config:/config
+      # "/" y no "/srv": decisión del 13/08, ver el encabezado. No es un
+      # error de tipeo -- si alguna vez se quiere acotar el alcance, se
+      # cambia acá y se recrea el contenedor (un cambio en este archivo
+      # NO surte efecto hasta `docker compose up -d --force-recreate`).
+      - /:/srv
       - filebrowser_database:/database
+      - filebrowser_config:/config
 
 volumes:
-  filebrowser_config:
-    name: filebrowser_config
+  # Los dos ya existen en el VPS creados a mano, así que al levantar sale
+  # un WARN de compose ("already exists but was not created by Docker
+  # Compose"). Es inofensivo: compose los adopta igual. No se marcan como
+  # "external: true" para que un despliegue desde cero los pueda crear.
   filebrowser_database:
     name: filebrowser_database
+  filebrowser_config:
+    name: filebrowser_config

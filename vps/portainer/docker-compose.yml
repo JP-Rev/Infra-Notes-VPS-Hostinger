@@ -1,11 +1,30 @@
 # Portainer CE — administración visual de Docker para todo el VPS.
 #
-# Acceso: SOLO por túnel SSH, no se publica en Nginx ni en la IP pública.
+# Acceso: https://portainer.frodosoft.com.ar, por Cloudflare y con HTTP
+# Basic Auth en Nginx como segunda capa (ver ../../nginx/admin-portainer.conf).
+# También por túnel SSH, que no depende de Nginx:
 #   ssh -L 9443:127.0.0.1:9443 root@179.198.127.11
 #   luego abrir https://127.0.0.1:9443 en el navegador local
 #   (certificado autofirmado: el navegador va a advertir, es esperado)
 #
-# Ver vps/servidor-base.md, sección "Herramientas de administración".
+# ⚠️ "403 origin invalid" al guardar algo: Portainer rechaza toda request
+# de escritura (POST /api/endpoints, etc.) cuyo Origin no esté en su lista
+# de orígenes confiables, aunque Origin, Host y Referer ya coincidan entre
+# sí. Es su protección CSRF (csrf.go), no un problema del proxy. La lista
+# tiene que incluir tanto el origen público que sirve Nginx como el
+# loopback del túnel SSH. Leer sin escribir funciona igual, así que el
+# síntoma aparece recién al intentar guardar.
+#
+# 🔴 Portainer monta el socket de Docker, así que equivale a root en la
+# máquina: crear un contenedor con "/" montado es trivial desde su
+# interfaz. Vale lo mismo que para File Browser — ver ../seguridad.md
+# sección 2b.
+#
+# Ver ../servidor-base.md, sección "Herramientas de administración".
+#
+# "name:" explicito -- ver plan-multiempresa-y-backups.md seccion 0b para
+# por que es obligatorio en todo compose de este VPS.
+name: portainer
 
 services:
   portainer:

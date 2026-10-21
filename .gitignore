@@ -1,0 +1,38 @@
+# Este repositorio se clona EN EL VPS, en /srv/infra-notes, y se trabaja
+# ahí mismo. O sea que el árbol de trabajo convive con archivos reales de
+# producción que tienen secretos adentro. Sin este archivo, un `git add -A`
+# distraído los publica en GitHub.
+#
+# El 21/10/2026 `git status` mostraba `vps/evolution/.env` como NO ignorado:
+# el repo no tenía .gitignore. Estuvo a un comando de subir credenciales.
+
+# Variables de entorno de cada stack: JWT_SECRET, credenciales de base,
+# tokens de API, claves de Mailgun.
+.env
+*.env
+!.env.example
+!*.env.example
+
+# Secretos de Docker (vps/mail/secrets/mailgun_smtp_password.txt y similares)
+secrets/
+*.secret
+
+# Material criptográfico. Las claves privadas NUNCA van al repo, ni
+# siquiera las del certificado Origin de Cloudflare.
+*.key
+*.pem
+*.p12
+*.pfx
+.htpasswd*
+
+# Configuración de rclone: contiene la contraseña y el salt del remote
+# cifrado, que son lo único que permite descifrar los backups.
+rclone.conf
+
+# Basura de editores y copias de seguridad al editar en el servidor.
+# (El 21/10 había un docker-compose.yml.save de nano dando vueltas.)
+*.save
+*.swp
+*.bak
+*~
+.DS_Store
