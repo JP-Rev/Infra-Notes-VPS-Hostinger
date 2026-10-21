@@ -25,7 +25,7 @@ En producción no queda Node corriendo: Node solo se usa en el build de la image
 ## 3. Ubicación
 
 - Código: `/srv/docker/frodosoft-branding` (clon del repo), `landing/` adentro.
-- ⚠️ El clon del VPS está hoy en la rama **`claude/gracious-hopper-kz4k57`**, no en `main`. Cuando se mergee, pasarlo a `main` (`git checkout main && git pull`).
+- El clon sigue **`main`** (la landing se mergeó el 21/10). Si alguna vez aparece en otra rama: `git checkout main && git pull`.
 - **No hay storage**: nada bajo `/srv/storage/`, nada que agregar al backup.
 
 ## 4. Dominio
