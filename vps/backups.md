@@ -478,6 +478,7 @@ El punto de la última fila importa: si el problema es la cuenta de Hostinger (i
 
 ## 11. Qué NO cubre este esquema todavía
 
+- 🔴 **`gestionagricola` no está cubierta.** Su base vive en `/storage/gestionagricola/` (raíz del sistema), fuera del árbol que recorren los scripts. Detectado el 21/10 — ver sección 13. Es el agujero abierto más grave: datos de cliente sin ninguna copia.
 - **Prueba de restore real**: nadie restauró todavía una base desde un backup de producción. Hasta que eso pase, el esquema está verificado en pruebas pero no en la realidad. Es el pendiente más importante de la lista.
 - **Las claves privadas SSH** no se respaldan a propósito (`backup-config.sh` guarda solo `authorized_keys`). Si se pierde el VPS, se generan nuevas.
 - **El aviso por mail depende del propio VPS**: si el servidor está caído o el relay roto, no llega ni el mail de error. Detecta backups fallidos, no un VPS muerto. Para eso sirve notar la ausencia del mail diario (ver `MAIL_WHEN` en la sección 8) o un monitoreo externo.
@@ -528,6 +529,47 @@ Era el mismo tipo de bug que ya se había corregido en la rotación; no se detec
 🔴 **Regla para cualquier app del VPS, actual o futura: los archivos que persiste tienen que quedar bajo `/srv/storage/<app>/`.** El backup recorre ese árbol; lo que quede afuera no se respalda y nadie se entera hasta que hace falta.
 
 Esto no era hipotético: **Vet-Admin tenía como default `STORAGE_ROOT_HOST=../storage/vet-admin`**, una ruta *relativa* que en el VPS resolvía a `/srv/docker/storage/vet-admin` — fuera del árbol de backup. Se corrigió el 28/08 (default ahora `/srv/storage/vetadmin`) antes de que hubiera archivos reales ahí. La base de Vet-Admin sigue siendo la otra excepción pendiente (volumen Docker).
+
+### 🔴 Y volvió a pasar: `gestionagricola` (21/10/2026)
+
+Esta vez con datos reales de un cliente adentro, y durante casi seis semanas.
+
+La app **Gestión Agrícola** (Compañía Agrícola Rivara, contenedor `gestionagricola`, levantada el 11/09) monta `/storage/gestionagricola → /data`. Esa ruta es `/storage` **en la raíz del sistema**, no `/srv/storage`:
+
+```
+drwxr-xr-x 3 root root 4096 Sep 11 08:56 /storage      <- directorio real, no un symlink
+/storage/gestionagricola/gestionagricola.db            <- 2,0 MB
+```
+
+`backup-databases.sh` busca bajo `$STORAGE_ROOT` (`/srv/storage`) y `backup-storage.sh` sincroniza ese mismo árbol. **Un carácter de diferencia en la ruta y la base no se respaldó nunca.**
+
+Lo que esto enseña sobre el esquema: el descubrimiento automático de bases es una buena propiedad, pero **solo descubre dentro del árbol que se le indica**. Un `.db` afuera no genera ningún aviso — el script no falla, el mail diario llega en verde, y todo parece correcto. El silencio es el modo de falla.
+
+**Por eso la auditoría no puede partir de la documentación, sino de lo que Docker tiene montado de verdad:**
+
+```bash
+for c in $(docker ps --format '{{.Names}}'); do
+  printf '\n== %s\n' "$c"
+  docker inspect "$c" --format '{{range .Mounts}}   {{.Type}}  {{.Source}} -> {{.Destination}}{{"\n"}}{{end}}'
+done
+```
+
+Conviene correrlo cada vez que se suma una app al VPS. Es la única forma de ver un dato persistente que quedó fuera del paraguas.
+
+### Volúmenes Docker que hoy quedan afuera
+
+La misma auditoría del 21/10 mostró estos volúmenes nombrados, ninguno bajo `/srv/storage` ni listado en `NAMED_VOLUME_DBS`:
+
+| Volumen | Contenido | Si se pierde |
+|---|---|---|
+| `evolution_instances` | Sesión de WhatsApp vinculada | Hay que volver a escanear el QR |
+| `evolution_pg` | Postgres de Evolution API | Historial de la pasarela |
+| `evolution_redis` | Caché | Nada, se regenera |
+| `filebrowser_config`, `filebrowser_database` | Usuarios y config de File Browser | Se reconfigura a mano |
+| `cloudbeaver_..._workspace` | Conexiones guardadas de CloudBeaver | Se recrean |
+| (anónimos de `mail`) | `/etc/postfix`, claves OpenDKIM, cola | El envío va por Mailgun; las claves no se usan |
+
+Ninguno es irreemplazable, a diferencia de una base de cliente. El de más valor es `evolution_instances`, y su costo de pérdida es volver a vincular el teléfono. **Se deja consciente­mente afuera**, no por olvido — queda acá anotado para que la próxima auditoría no lo encuentre como sorpresa.
 
 ## 14. Estado de verificación
 
