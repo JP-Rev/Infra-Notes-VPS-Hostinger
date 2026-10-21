@@ -19,7 +19,10 @@ Vale dejar registrado el intercambio real: se ahorra la cuota, y se asume el man
 | Puerto 25 saliente | `timeout 5 bash -c 'exec 3<>/dev/tcp/gmail-smtp-in.l.google.com/25 && head -1 <&3'` | ✅ Abierto (21/10): `220 mx.google.com ESMTP` |
 | IP en blocklist.de | `curl -s "https://api.blocklist.de/api.php?ip=179.198.127.11"` | ✅ Limpia: 0 reportes |
 | IP en Spamhaus ZEN | `dig +short 11.127.198.179.zen.spamhaus.org` | ✅ Vacío = **no listado** (21/10). Ni siquiera en PBL, que es lo habitual en un VPS |
-| PTR de la IP | `dig +short -x 179.198.127.11` | ⚠️ `srv1901284.hstgr.cloud` — genérico, cambiar (ver abajo) |
+| Control de la consulta | `dig +short 2.0.0.127.zen.spamhaus.org` | ✅ `127.0.0.2` `.4` `.10` (21/10) — el camino funciona, el vacío de arriba vale |
+| SPF previo en el apex | `dig +short TXT frodosoft.com.ar \| grep -i spf` | ✅ No hay ninguno (21/10): el nuestro entra sin fusionar |
+| PTR de la IP | `dig +short -x 179.198.127.11` | ⚠️ `srv1901284.hstgr.cloud` — genérico, conviene cambiarlo pero no bloquea (ver abajo) |
+| **RAM disponible** | `free -h` | ⬜ Ver sección 4: poste.io con ClamAV quiere ~1 GB para él solo |
 
 Al 21/10 el VPS resolvía por `153.92.2.6` (el de Hostinger), con `1.1.1.1` y `8.8.4.4` como respaldo. Importa: si la consulta hubiera salido por uno de esos dos, Spamhaus habría devuelto `127.255.255.254` y el resultado no valdría.
 
@@ -111,6 +114,20 @@ Compose: [`correo/docker-compose.yml`](correo/docker-compose.yml). Sitio de Ngin
 El orden importa: **el MX se agrega al final** (ver sección 3), y el sitio de Nginx va *después* de que el contenedor responda, porque si no el `default_server` con `return 444` se come las consultas y el navegador muestra un 520 confuso (pasó el 11/09 con los subdominios admin).
 
 **Paso 0 — DNS en Cloudflare.** Crear solo los dos registros `A`: `correo` **Proxied** y `mx` **DNS only**. Sin MX todavía.
+
+### ⚠️ La RAM es la restricción real
+
+poste.io no es un contenedor: son Postfix, Dovecot, Rspamd, **ClamAV**, Nginx, PHP y Roundcube adentro de uno. ClamAV carga las firmas de virus en memoria y pide **~1 GB para él solo**; poste.io documenta 2 GB como mínimo del sistema.
+
+En este VPS ya corren ~19 contenedores, así que hay que medir antes:
+
+```bash
+free -h
+```
+
+Si el `available` queda por debajo de ~1,5 GB, el modo de falla es desagradable: el OOM killer mata a `clamd`, poste.io lo reinicia, y el contenedor entra en un ciclo que *parece* funcionar pero entrega el correo con demoras enormes o lo descarta. **No avisa.**
+
+Si la RAM está justa, se desactiva el antivirus desde el panel (*System settings → Antivirus → off*) y queda Rspamd como único filtro, que es liviano y hace el 90% del trabajo. Con el smarthost de Mailgun el correo saliente ya pasa por los filtros de Mailgun, así que lo que se pierde es solo el escaneo de adjuntos entrantes.
 
 **Paso 1 — Verificar y levantar:**
 
