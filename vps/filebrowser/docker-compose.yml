@@ -1,30 +1,61 @@
-# File Browser — explorador de archivos web con acceso a /srv completo
+# File Browser — explorador de archivos web con acceso a /srv
 # (todos los proyectos: código, storage persistente, backups, scripts).
 #
-# Acceso: SOLO por túnel SSH, no se publica en Nginx ni en la IP pública.
-#   ssh -L 8080:127.0.0.1:8080 root@179.198.127.11
-#   luego abrir http://127.0.0.1:8080 en el navegador local
+# Acceso: https://files.frodosoft.com.ar, detrás de Cloudflare y con Basic
+# Auth en Nginx como segunda capa. Ver ../../nginx/admin-filebrowser.conf.
 #
-# Usuario/clave por defecto: admin / admin.
-# IMPORTANTE: cambiar la contraseña en el primer login. Esta herramienta
-# tiene acceso a TODO /srv, incluidos certificados, claves privadas
-# (.pem) y storage de clientes de facturacion-web. Nunca exponerla sin
-# el túnel SSH mientras no haya HTTPS + autenticación reforzada.
+# 🔴 INCIDENTE 21/10/2026 -- LEER ANTES DE TOCAR EL BIND DE ABAJO.
 #
-# Ver vps/servidor-base.md, sección "Herramientas de administración".
+# El contenedor que estaba corriendo tenia montado "/ : /srv", es decir la
+# RAIZ DEL SISTEMA, no /srv. Se detecto con:
+#
+#   docker exec filebrowser ls /srv     # listaba etc, root, var, proc...
+#
+# Con eso, cualquiera que entrara a files.frodosoft.com.ar leia y escribia
+# todo el VPS, y ademas como root (user: "0:0"):
+#
+#   /root/.config/rclone/rclone.conf  -> la clave del crypt: descifra TODOS
+#                                        los backups de OneDrive
+#   /root/.ssh/                       -> claves privadas, y con escritura,
+#                                        agregar una authorized_key = root
+#   /srv/docker/*/.env                -> JWT_SECRET de cada app, credenciales
+#   /etc/shadow, /etc/nginx/.htpasswd_admin_tools
+#
+# Este archivo ya decia "/srv:/srv", pero el contenedor nunca se recreo
+# despues de corregirlo: seguia con el montaje viejo. La leccion es que
+# arreglar el compose en el repo NO arregla nada hasta el up -d, y que un
+# "docker inspect" de lo que esta corriendo es la unica fuente de verdad.
+#
+# Para verificar que quedo bien, despues de recrear:
+#   docker exec filebrowser ls /srv     # tiene que listar docker, storage,
+#                                       # backups, scripts -- y NADA de etc/root
+#
+# "name:" explicito -- ver plan-multiempresa-y-backups.md seccion 0b para
+# por que es obligatorio en todo compose de este VPS.
+name: filebrowser
 
 services:
   filebrowser:
     image: filebrowser/filebrowser:latest
     container_name: filebrowser
     restart: unless-stopped
+
+    # Corre como root para poder leer el storage de las apps, que pertenece a
+    # los usuarios de cada contenedor. Es justamente lo que hace que el bind
+    # de abajo importe tanto.
     user: "0:0"
+
     ports:
       - "127.0.0.1:8080:80"
+
     volumes:
+      # 🔴 /srv, JAMAS "/". Ver el incidente del 21/10 en el encabezado.
       - /srv:/srv
+      - filebrowser_config:/config
       - filebrowser_database:/database
 
 volumes:
+  filebrowser_config:
+    name: filebrowser_config
   filebrowser_database:
     name: filebrowser_database

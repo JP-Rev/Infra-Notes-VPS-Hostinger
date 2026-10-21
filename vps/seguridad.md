@@ -9,6 +9,8 @@ Documento de trabajo. Se va completando por pasos; cada uno es independiente y v
 | 1. HTTPS de punta a punta (Cloudflare → origen) | ✅ **Hecho y verificado** — Full (strict), HSTS activo, catch-all cerrado |
 | 2. Herramientas admin por subdominio | ✅ **Hecho y verificado** — sitio viejo retirado, puertos cerrados en UFW, contraseña rotada |
 | 3. SSH y fail2ban | 📝 Configs escritos y validados — **sin desplegar** |
+| 🔴 File Browser montaba `/` | Detectado el 21/10 — ver sección 2b |
+| 🔴 `gestionagricola` en HTTP público | Detectado el 21/10 — ver sección 2c |
 | 4. Ocultar la IP real | 🟡 Apex pasado a Proxied (21/10) — pero `mx` la publica a propósito, así que el objetivo cambió: ver sección 4 |
 
 **Los pasos 1 y 2 están cerrados.** UFW quedó con `22`, `80` y `443` únicamente (verificado el 11/09), el sitio `admin-tools` retirado y nada escuchando en `8443`/`8081`/`8979`.
@@ -458,6 +460,47 @@ Probado contra **OpenSSH 9.6p1** y **fail2ban 1.0.2** (las versiones de Ubuntu 2
 - El filtro se probó con líneas de log reales: **matchea los intentos fallidos e ignora el login exitoso por clave pública** (3 de 4 líneas, la buena descartada).
 
 ⚠️ El drop-in va en `/etc/ssh/sshd_config.d/` en vez de editar `sshd_config`: ese directorio se incluye en la **primera línea** del archivo principal, y sshd usa el **primer** valor que encuentra para cada opción. O sea que lo del drop-in gana, sin tener que modificar el archivo del sistema (que además se pisa en cada actualización).
+
+## 2b. 🔴 File Browser montaba la raíz del sistema (21/10/2026)
+
+El `docker-compose.yml` versionado decía `- /srv:/srv`. El contenedor que estaba corriendo tenía `- /:/srv`. **Nunca se recreó después de corregir el archivo**, así que el repo decía una cosa y la máquina hacía otra durante semanas.
+
+```bash
+docker exec filebrowser ls /srv
+# bin boot dev etc home lib ... root srv storage sys tmp usr var
+```
+
+File Browser corre como `user: "0:0"`. Con ese montaje, entrar a `files.frodosoft.com.ar` daba **lectura y escritura de todo el VPS como root**:
+
+| Qué quedaba expuesto | Por qué importa |
+|---|---|
+| `/root/.config/rclone/rclone.conf` | La contraseña del crypt: **descifra todos los backups de OneDrive** |
+| `/root/.ssh/` | Claves privadas. Y con escritura, agregar una `authorized_key` es root en la máquina |
+| `/srv/docker/*/.env` | `JWT_SECRET` de cada app, credenciales de Mailgun |
+| `/etc/shadow`, `/etc/nginx/.htpasswd_admin_tools` | Hashes de contraseñas |
+
+O sea que la Basic Auth de Nginx era, en la práctica, lo único entre Internet y el control total del servidor — incluidos los backups, que son justamente el plan B si el servidor cae.
+
+**Lo que hay que aprender de esto, más allá del arreglo:** corregir un compose en el repo no cambia nada hasta el `up -d`. La única fuente de verdad sobre qué está expuesto es `docker inspect` contra lo que está corriendo. La auditoría de montajes de [`backups.md`](backups.md) sección 13 sirve igual para esto.
+
+```bash
+cd /srv/infra-notes && git pull origin main
+cd vps/filebrowser && docker compose up -d --force-recreate
+docker exec filebrowser ls /srv      # debe listar docker/storage/backups/scripts y NADA de etc
+```
+
+## 2c. 🔴 `gestionagricola` servida en HTTP plano a Internet (21/10/2026)
+
+Encontrada en la misma auditoría. La app **Gestión Agrícola** (Compañía Agrícola Rivara) publica `0.0.0.0:1008->80/tcp`: fuera de Nginx, fuera de Cloudflare, **sin HTTPS**. Usuario, contraseña y cookie de sesión viajan en texto plano.
+
+Heredó el `1008` de la intranet Rivara, donde era una red privada y tenía sentido. En Internet, no.
+
+Dos cosas que este caso deja claras:
+
+- **UFW no la protegía ni podía.** Solo permite 22/80/443, pero Docker publica sus puertos escribiendo iptables por fuera de las cadenas de UFW — ver [`servidor-base.md`](servidor-base.md) sección 6.
+- **No estaba documentada en ningún lado**, así que ninguna revisión basada en los documentos la habría encontrado. Tampoco entraba en los backups (ver [`backups.md`](backups.md) sección 13).
+
+El arreglo es el mismo que se le hizo a Monitoreos en septiembre: pasar el puerto a `127.0.0.1`, mover los datos bajo `/srv/storage`, sitio de Nginx, CNAME proxied en Cloudflare, y documentarla como proyecto.
 
 ## 4. Ocultar la IP real — replanteado
 
