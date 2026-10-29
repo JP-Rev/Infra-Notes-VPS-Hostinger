@@ -153,7 +153,63 @@ Sitios de Nginx: [`../nginx/admin-portainer.conf`](../nginx/admin-portainer.conf
 
 💡 Mejora recomendada, todavía no aplicada: **Cloudflare Access** delante de estos tres subdominios (gratis hasta 50 usuarios). Autentica en el borde, así una request no autenticada nunca llega al VPS — ver `seguridad.md` sección 2.3.
 
-⚠️ File Browser tiene acceso a todo `/srv`, incluyendo certificados, claves privadas (`.pem`) y storage de clientes. Cambiar la contraseña por defecto de File Browser (`admin`/`admin`, la de su propio login interno, distinta de la Basic Auth de Nginx) en el primer uso si no se hizo ya.
+### Las dos contraseñas, que no son la misma
+
+Confundirlas hace perder tiempo, porque el síntoma es idéntico ("no puedo entrar"):
+
+| Lo que se ve | Cuál es | Dónde vive |
+|---|---|---|
+| Cuadrito gris del navegador, sin diseño, antes de cargar la página | **Basic Auth de Nginx** | `/etc/nginx/.htpasswd_admin_tools` |
+| Página con el logo de la herramienta y campos estilizados | **Login propio** de Portainer / File Browser / CloudBeaver | La base de cada herramienta |
+
+#### Resetear la Basic Auth
+
+```bash
+# De donde sale el nombre del archivo: de Nginx, no de la memoria
+grep -rn "auth_basic_user_file" /etc/nginx/sites-enabled/
+cat /etc/nginx/.htpasswd_admin_tools        # usuarios (hashes, no contraseñas)
+
+htpasswd /etc/nginx/.htpasswd_admin_tools admin
+```
+
+La pide por teclado dos veces, así que no queda en el historial. **No hace falta recargar Nginx**: el archivo se lee en cada request.
+
+🔴 **Nunca con `-c`** si el archivo ya existe: `-c` lo *recrea* y borra a los demás usuarios. Y si `htpasswd` responde `cannot modify file ...; use '-c' to create it`, la respuesta correcta no es agregar `-c` sino **revisar la ruta**: casi siempre es un error de tipeo. Pasó el 29/10 con `.htpasswd_admin_tool` sin la `s` final — de haber puesto `-c`, se habría creado un archivo nuevo con el nombre equivocado, Nginx habría seguido leyendo el viejo, y la contraseña habría parecido cambiada sin estarlo.
+
+#### Resetear el login de File Browser
+
+Su base es BoltDB y se bloquea mientras el contenedor corre, así que hay que pararlo. Las rutas (`/config/settings.json`, `/database/filebrowser.db`) salen de `docker logs filebrowser` en las primeras líneas. El entrypoint de la imagen es `/init.sh`, no el binario, así que hay que saltearlo:
+
+```bash
+docker stop filebrowser                     # si estuviera corriendo
+
+docker run --rm --user 0:0 \
+  -v filebrowser_database:/database -v filebrowser_config:/config \
+  --entrypoint /filebrowser filebrowser/filebrowser:latest \
+  -d /database/filebrowser.db users ls
+
+NUEVA="$(openssl rand -base64 18)"; echo "GUARDALA: $NUEVA"
+docker run --rm --user 0:0 \
+  -v filebrowser_database:/database -v filebrowser_config:/config \
+  --entrypoint /filebrowser filebrowser/filebrowser:latest \
+  -d /database/filebrowser.db users update <usuario> --password "$NUEVA"
+
+docker start filebrowser
+```
+
+### ⚠️ File Browser: archivado, y apagado desde el 21/10/2026
+
+El propio programa lo avisa al arrancar:
+
+> *The project is archived on 2026-09-01, after which there will be no further releases and no security fixes. **Known unfixed issues** are at github.com/filebrowser/filebrowser/security/advisories*
+
+No son fallas hipotéticas futuras: son vulnerabilidades ya publicadas que no se van a arreglar. Y esta es la herramienta con más acceso del VPS — monta `/` (no `/srv`) y corre como root, ver [`seguridad.md`](seguridad.md) sección 2b.
+
+Está **detenido** desde el 21/10 (`Exited (0)`, parado a mano). No se extrañó.
+
+**Alternativa recomendada, sin instalar nada: SFTP sobre el SSH que ya existe.** Cualquier cliente gráfico (FileZilla, WinSCP, Cyberduck, o el explorador del sistema) con `sftp://root@179.198.127.11` da exactamente la misma ventana de arrastrar archivos, con la credencial de siempre y **cero superficie adicional**. File Browser no ofrecía nada que SSH no diera; solo evitaba abrir otro programa.
+
+Para volver a levantarlo si hiciera falta: `docker start filebrowser`.
 
 Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`). Es la vía de emergencia si algo rompe los subdominios — funciona aunque UFW tenga los puertos cerrados, porque el túnel viaja dentro de la conexión SSH.
 
