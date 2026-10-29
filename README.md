@@ -49,12 +49,11 @@ Los sitios reales de `/etc/nginx/sites-available/` tienen copia versionada en [`
 
 ## Herramientas de administración
 
-Portainer, File Browser y CloudBeaver se exponen por subdominio con HTTPS vía Cloudflare, con Basic Auth como segunda capa (ver `vps/servidor-base.md` sección 5 y `vps/seguridad.md` sección 2):
+Portainer y CloudBeaver se exponen por subdominio con HTTPS vía Cloudflare, con Basic Auth como segunda capa (ver `vps/servidor-base.md` sección 5 y `vps/seguridad.md` sección 2). **File Browser se retiró el 29/10/2026**: para archivos se usa SFTP sobre SSH (`sftp://root@179.198.127.11`).
 
 | Herramienta | Alcance | Compose | Puerto público |
 |---|---|---|---|
 | Portainer CE | Todo el VPS (gestión de Docker) | [`vps/portainer/docker-compose.yml`](vps/portainer/docker-compose.yml) | `portainer.frodosoft.com.ar` (HTTPS + Basic Auth) |
-| File Browser | Todo `/srv` | [`vps/filebrowser/docker-compose.yml`](vps/filebrowser/docker-compose.yml) | `files.frodosoft.com.ar` (HTTPS + Basic Auth) |
 | CloudBeaver | Bases SQLite de las 3 apps | [`proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `db.frodosoft.com.ar` (HTTPS + Basic Auth) |
 | Evolution API | WhatsApp compartido por todas las apps | [`vps/evolution/docker-compose.yml`](vps/evolution/docker-compose.yml) | No se expone: sólo loopback + túnel SSH |
 

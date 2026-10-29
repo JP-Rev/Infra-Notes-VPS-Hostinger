@@ -202,10 +202,10 @@ Era el agujero más grande del VPS, más grave que el tramo Cloudflare→origen.
 | Herramienta | Subdominio | Backend (loopback) |
 |---|---|---|
 | Portainer | `portainer.frodosoft.com.ar` | `https://127.0.0.1:9443` (autofirmado) |
-| File Browser | `files.frodosoft.com.ar` | `http://127.0.0.1:8080` |
+| ~~File Browser~~ | ~~`files.frodosoft.com.ar`~~ | ~~`http://127.0.0.1:8080`~~ — retirado el 29/10, ver sección 2b |
 | CloudBeaver | `db.frodosoft.com.ar` | `http://127.0.0.1:8978` |
 
-Más una cuarta entrada, que es solo una página con los tres links:
+Más una entrada que es solo una página con los links:
 
 | | `tools.frodosoft.com.ar` | página estática, sin proxy |
 |---|---|---|
@@ -266,7 +266,7 @@ chown root:www-data /etc/nginx/.htpasswd_admin_tools
 Y también, por el mismo motivo, cambiar:
 
 - La contraseña del **login interno de Portainer** (la de su propia pantalla, distinta de la Basic Auth).
-- La del **login interno de File Browser** — confirmar además que no siguen las credenciales por defecto `admin`/`admin`.
+- La del **login interno de cada herramienta** (Portainer, CloudBeaver) — confirmar además que ninguna sigue con credenciales por defecto.
 - La de **CloudBeaver**.
 
 ### 2.6 Desplegar
@@ -277,7 +277,6 @@ cd /srv/infra-notes && git pull origin main
 cp nginx/conf.d/websocket.conf /etc/nginx/conf.d/websocket.conf
 
 cp nginx/admin-portainer.conf    /etc/nginx/sites-available/admin-portainer
-cp nginx/admin-filebrowser.conf  /etc/nginx/sites-available/admin-filebrowser
 cp nginx/admin-cloudbeaver.conf  /etc/nginx/sites-available/admin-cloudbeaver
 cp nginx/admin-tools-index.conf  /etc/nginx/sites-available/admin-tools-index
 
@@ -285,7 +284,7 @@ cp nginx/admin-tools-index.conf  /etc/nginx/sites-available/admin-tools-index
 mkdir -p /var/www/tools
 cp nginx/html/tools-index.html /var/www/tools/index.html
 
-for s in admin-portainer admin-filebrowser admin-cloudbeaver admin-tools-index; do
+for s in admin-portainer admin-cloudbeaver admin-tools-index; do
     ln -sf /etc/nginx/sites-available/$s /etc/nginx/sites-enabled/$s
 done
 
@@ -322,9 +321,9 @@ Los tres tienen que dar timeout (exit 28). Si alguno responde, el puerto sigue a
 
 ⚠️ **No cierres los puertos antes de confirmar que los subdominios andan.** Si algo falla en el medio te quedás sin acceso a Portainer justo cuando lo necesitás para diagnosticar. El acceso por SSH sigue siendo la red de contención.
 
-### 2.8 Límite de subida en File Browser
+### 2.8 Límite de subida por Cloudflare
 
-Cloudflare corta las requests de más de **100 MB** en el plan gratuito, así que subir un archivo más grande por File Browser va a fallar con error 413 aunque Nginx lo permita. Para mover archivos grandes al VPS, `scp`/`rsync` directo por SSH.
+Cloudflare corta las requests de más de **100 MB** en el plan gratuito, así que cualquier subida más grande a través de un subdominio proxied falla con error 413 aunque Nginx lo permita. Para mover archivos grandes al VPS, `scp`/`rsync`/SFTP directo por SSH, que no pasa por Cloudflare. (Esto motivaba la advertencia sobre File Browser, retirado el 29/10, pero sigue valiendo para CloudBeaver y para el webmail.)
 
 ### 2.9 Estado de verificación
 
@@ -465,7 +464,7 @@ Probado contra **OpenSSH 9.6p1** y **fail2ban 1.0.2** (las versiones de Ubuntu 2
 
 ### Qué se encontró el 21/10 y qué no
 
-File Browser monta `/` (la raíz del sistema) en `/srv`, no `/srv:/srv`, y corre como `user: "0:0"`:
+File Browser montaba `/` (la raíz del sistema) en `/srv`, no `/srv:/srv`, y corría como `user: "0:0"`:
 
 ```bash
 docker exec filebrowser ls /srv
@@ -476,9 +475,9 @@ Al descubrirlo pareció una deriva entre el repo y la máquina, porque el `docke
 
 Vale dejarlo claro para que una auditoría futura no lo vuelva a tratar como un bug: **el montaje de `/` es intencional.** Lo mismo Portainer con el socket de Docker — desde su interfaz, crear un contenedor que monte `/` es cuestión de un formulario.
 
-### Lo que sí hay que mirar
+### Lo que sí había que mirar
 
-Las dos herramientas equivalen a root. Lo que cambió desde agosto no es su alcance sino **la puerta**: cuando se tomó la decisión, se entraba por túnel SSH o por el puerto 8081. Desde el 11/09 están en subdominios públicos, y lo único que las separa de Internet es **una contraseña de Basic Auth**.
+Las dos herramientas equivalían a root. Lo que cambió desde agosto no fue su alcance sino **la puerta**: cuando se tomó la decisión, se entraba por túnel SSH o por el puerto 8081. Desde el 11/09 están en subdominios públicos, y lo único que las separa de Internet es **una contraseña de Basic Auth**.
 
 Lo que esa contraseña protege:
 
@@ -491,13 +490,17 @@ Lo que esa contraseña protege:
 
 El renglón de rclone es el que más pesa, y conviene verlo de frente: **el mismo acceso que compromete el servidor compromete las copias de seguridad.** Un backup sirve de plan B cuando sobrevive al desastre del que te protege; si una sola contraseña abre las dos cosas, deja de ser independiente.
 
-🔴 **La mitigación que no obliga a resignar el alcance es [Cloudflare Access](#) delante de los cuatro subdominios admin** (ya figuraba como pendiente en la sección 2). Agrega un factor real —login con Google o código por mail— sin tocar el montaje ni la comodidad de administrar todo desde el navegador. Es el cambio de mayor efecto por menor esfuerzo que queda en este documento.
+🔴 **La mitigación que no obliga a resignar el alcance es Cloudflare Access delante de los subdominios admin** (ya figuraba como pendiente en la sección 2). Agrega un factor real —login con Google o código por mail— sin tocar nada de la comodidad de administrar desde el navegador. Sigue siendo el cambio de mayor efecto por menor esfuerzo que queda en este documento, **ahora sobre Portainer**, que es el que quedó.
 
-Alternativa más barata y menos cómoda: sacar los subdominios y volver al túnel SSH. Conserva el acceso total y lo vuelve inalcanzable desde Internet, a costa de tener que abrir un túnel cada vez.
+### ✅ Resuelto para File Browser: se retiró (29/10/2026)
 
-### ⚠️ File Browser está archivado
+En vez de blindarlo, se sacó. El propio programa avisaba en cada arranque que el proyecto está archivado desde el **01/09/2026**, sin más releases ni parches, y que hay **vulnerabilidades ya publicadas que no se van a arreglar**. Para la herramienta con más acceso del VPS, ese problema solo crece con el tiempo.
 
-El proyecto no recibe releases ni parches de seguridad **desde el 01/09/2026**. Para una herramienta con este nivel de acceso, es un problema que crece solo con el tiempo: cualquier vulnerabilidad que se publique de acá en adelante no se va a arreglar nunca. Vale evaluar reemplazo, o al menos que Cloudflare Access quede adelante antes que eso.
+Lo que decidió el caso fue la evidencia, no el argumento: estuvo **apagado una semana sin que nadie lo extrañara**. Y lo que daba —un explorador de archivos gráfico sobre el servidor— ya lo da **SFTP sobre el SSH que existe**, con la misma credencial y sin nada escuchando de más. Ver [`servidor-base.md`](servidor-base.md) sección 5.
+
+Con eso, `rclone.conf` y `/root/.ssh/` dejan de estar detrás de una contraseña de formulario web: vuelven a estar detrás de SSH, que es donde corresponde.
+
+🔴 **Portainer sigue igual de expuesto.** Monta el socket de Docker, así que desde su interfaz crear un contenedor que monte `/` es cuestión de un formulario — el alcance es el mismo que tenía File Browser, por otro camino. Retirar uno no resuelve el otro: Cloudflare Access sigue pendiente, y ahora es el único ítem que cubre este riesgo.
 
 ### Lo que este episodio deja como método
 

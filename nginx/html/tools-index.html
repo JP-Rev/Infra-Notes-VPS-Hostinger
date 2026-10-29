@@ -38,23 +38,23 @@
     <div class="d">Contenedores, imagenes, logs y consola de Docker</div>
   </a>
 
-  <a class="card" href="https://files.frodosoft.com.ar/">
-    <div class="n">File Browser</div>
-    <div class="d">Archivos de /srv: storage de clientes, certificados, backups</div>
-  </a>
-
   <a class="card" href="https://db.frodosoft.com.ar/">
     <div class="n">CloudBeaver</div>
     <div class="d">Bases SQLite de Facturacion-Web, Kinetic y Vet-Admin</div>
   </a>
 
   <div class="warn">
-    <strong>Ojo.</strong> Estas tres herramientas operan sobre produccion.
-    Portainer controla Docker (equivale a root en la maquina), File Browser ve
-    claves privadas y certificados de ARCA, y CloudBeaver escribe directo sobre
-    las bases, sin la validacion de las apps. Antes de cambiar algo, conviene
-    tener a mano el backup del dia.
+    <strong>Ojo.</strong> Estas dos herramientas operan sobre produccion.
+    Portainer controla Docker (equivale a root en la maquina) y CloudBeaver
+    escribe directo sobre las bases, sin la validacion de las apps. Antes de
+    cambiar algo, conviene tener a mano el backup del dia.
   </div>
+
+  <p class="sub">
+    Para archivos, SFTP: <code>sftp://root@179.198.127.11</code>.
+    File Browser se retiro el 29/10/2026 &mdash; el proyecto esta archivado
+    y sin parches de seguridad.
+  </p>
 </div>
 </body>
 </html>

@@ -58,7 +58,6 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
 | `monitoreos-frodosoft` | `/etc/nginx/sites-available/monitoreos-frodosoft` | Monitoreos (`monitoreos.frodosoft.com.ar/`) — ver `../proyectos/monitoreos.md` |
 | `admin-portainer` | `/etc/nginx/sites-available/admin-portainer` | Portainer (`portainer.frodosoft.com.ar`) — ver sección 5 |
-| `admin-filebrowser` | `/etc/nginx/sites-available/admin-filebrowser` | File Browser (`files.frodosoft.com.ar`) — ver sección 5 |
 | `admin-cloudbeaver` | `/etc/nginx/sites-available/admin-cloudbeaver` | CloudBeaver (`db.frodosoft.com.ar`) — ver sección 5 |
 | `correo-frodosoft` | `/etc/nginx/sites-available/correo-frodosoft` | Webmail de poste.io (`correo.frodosoft.com.ar`) — ver [`correo.md`](correo.md). **Sin desplegar** |
 | `admin-tools-index` | `/etc/nginx/sites-available/admin-tools-index` | Página índice con los links a las tres herramientas (`tools.frodosoft.com.ar`) — ver sección 5 |
@@ -139,15 +138,14 @@ PUERTO sale de la tabla de la sección 5 — elegir uno libre y **agregarlo ahí
 
 ## 5. Herramientas de administración
 
-Portainer, File Browser y CloudBeaver se exponen **por subdominio con HTTPS vía Cloudflare** (31/08), con Basic Auth como segunda capa además del login propio de cada herramienta:
+Portainer y CloudBeaver se exponen **por subdominio con HTTPS vía Cloudflare** (31/08), con Basic Auth como segunda capa además del login propio de cada herramienta. File Browser también estaba acá hasta que se retiró el 29/10 — ver más abajo.
 
 | Herramienta | Compose | Backend (loopback) | Acceso público |
 |---|---|---|---|
 | Portainer CE | [`portainer/docker-compose.yml`](portainer/docker-compose.yml) | `127.0.0.1:9443` (HTTPS autofirmado) | `https://portainer.frodosoft.com.ar` |
-| File Browser | [`filebrowser/docker-compose.yml`](filebrowser/docker-compose.yml) | `127.0.0.1:8080` | `https://files.frodosoft.com.ar` |
 | CloudBeaver (Facturacion-Web + Vet-Admin + Kinetic/VanesaRodriguez) | [`../proyectos/facturacion-web-cloudbeaver/docker-compose.yml`](../proyectos/facturacion-web-cloudbeaver/docker-compose.yml) | `127.0.0.1:8978` | `https://db.frodosoft.com.ar` |
 
-Sitios de Nginx: [`../nginx/admin-portainer.conf`](../nginx/admin-portainer.conf), [`admin-filebrowser.conf`](../nginx/admin-filebrowser.conf), [`admin-cloudbeaver.conf`](../nginx/admin-cloudbeaver.conf), más [`admin-tools-index.conf`](../nginx/admin-tools-index.conf) que sirve `tools.frodosoft.com.ar`, una página con los tres links (única puerta que recordar). Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (nunca commitear ese archivo).
+Sitios de Nginx: [`../nginx/admin-portainer.conf`](../nginx/admin-portainer.conf), [`admin-cloudbeaver.conf`](../nginx/admin-cloudbeaver.conf), más [`admin-tools-index.conf`](../nginx/admin-tools-index.conf) que sirve `tools.frodosoft.com.ar`, una página con los links (única puerta que recordar). Usuario/contraseña de Basic Auth en `/etc/nginx/.htpasswd_admin_tools` (nunca commitear ese archivo).
 
 **Esquema anterior, ya retirado:** los puertos `8443`/`8081`/`8979` servían HTTP plano, con la contraseña de Basic Auth viajando en texto claro en cada request, y sin pasar por Cloudflare. Como Portainer equivale a root en la máquina y File Browser ve las claves privadas, era el riesgo más grande del VPS. Cerrado por completo el 11/09 (verificado): sitio viejo retirado, nada escuchando en esos puertos, reglas borradas de UFW y contraseña rotada. Detalle y runbook: [`seguridad.md`](seguridad.md) sección 2.
 
@@ -160,7 +158,7 @@ Confundirlas hace perder tiempo, porque el síntoma es idéntico ("no puedo entr
 | Lo que se ve | Cuál es | Dónde vive |
 |---|---|---|
 | Cuadrito gris del navegador, sin diseño, antes de cargar la página | **Basic Auth de Nginx** | `/etc/nginx/.htpasswd_admin_tools` |
-| Página con el logo de la herramienta y campos estilizados | **Login propio** de Portainer / File Browser / CloudBeaver | La base de cada herramienta |
+| Página con el logo de la herramienta y campos estilizados | **Login propio** de Portainer o CloudBeaver | La base de cada herramienta |
 
 #### Resetear la Basic Auth
 
@@ -176,40 +174,31 @@ La pide por teclado dos veces, así que no queda en el historial. **No hace falt
 
 🔴 **Nunca con `-c`** si el archivo ya existe: `-c` lo *recrea* y borra a los demás usuarios. Y si `htpasswd` responde `cannot modify file ...; use '-c' to create it`, la respuesta correcta no es agregar `-c` sino **revisar la ruta**: casi siempre es un error de tipeo. Pasó el 29/10 con `.htpasswd_admin_tool` sin la `s` final — de haber puesto `-c`, se habría creado un archivo nuevo con el nombre equivocado, Nginx habría seguido leyendo el viejo, y la contraseña habría parecido cambiada sin estarlo.
 
-#### Resetear el login de File Browser
+### Archivos del VPS: SFTP, no una herramienta web
 
-Su base es BoltDB y se bloquea mientras el contenedor corre, así que hay que pararlo. Las rutas (`/config/settings.json`, `/database/filebrowser.db`) salen de `docker logs filebrowser` en las primeras líneas. El entrypoint de la imagen es `/init.sh`, no el binario, así que hay que saltearlo:
+**File Browser se retiró el 29/10/2026.** Para mover, ver o editar archivos del servidor se usa **SFTP sobre el SSH que ya existe**: FileZilla, WinSCP, Cyberduck o el explorador del sistema, con
 
-```bash
-docker stop filebrowser                     # si estuviera corriendo
-
-docker run --rm --user 0:0 \
-  -v filebrowser_database:/database -v filebrowser_config:/config \
-  --entrypoint /filebrowser filebrowser/filebrowser:latest \
-  -d /database/filebrowser.db users ls
-
-NUEVA="$(openssl rand -base64 18)"; echo "GUARDALA: $NUEVA"
-docker run --rm --user 0:0 \
-  -v filebrowser_database:/database -v filebrowser_config:/config \
-  --entrypoint /filebrowser filebrowser/filebrowser:latest \
-  -d /database/filebrowser.db users update <usuario> --password "$NUEVA"
-
-docker start filebrowser
+```
+sftp://root@179.198.127.11      (puerto 22)
 ```
 
-### ⚠️ File Browser: archivado, y apagado desde el 21/10/2026
+Mismo acceso que daba File Browser, misma credencial de siempre, **cero superficie adicional**. Y sin límite de 100 MB: la subida no pasa por Cloudflare.
 
-El propio programa lo avisa al arrancar:
+⚠️ En FileZilla hay que elegir **"SFTP - SSH File Transfer Protocol"**, no FTP ni FTPS. FTP a secas manda la contraseña en texto plano y además el VPS no tiene servidor FTP, así que fallaría igual.
+
+⚠️ FileZilla guarda las contraseñas **en texto plano** en su `sitemanager.xml` salvo que se configure una clave maestra (*Edición → Opciones → Interfaz → Contraseñas → Proteger con una contraseña maestra*). Conviene hacerlo: es la credencial de root del servidor.
+
+ℹ️ Cuando se despliegue el endurecimiento de SSH ([`seguridad.md`](seguridad.md) sección 3), que deshabilita el ingreso por contraseña, hay que cambiar FileZilla a autenticación **por archivo de clave** y cargar la clave privada. Si un día deja de conectar, es por eso.
+
+#### Por qué se retiró
+
+El propio programa lo avisaba en cada arranque:
 
 > *The project is archived on 2026-09-01, after which there will be no further releases and no security fixes. **Known unfixed issues** are at github.com/filebrowser/filebrowser/security/advisories*
 
-No son fallas hipotéticas futuras: son vulnerabilidades ya publicadas que no se van a arreglar. Y esta es la herramienta con más acceso del VPS — monta `/` (no `/srv`) y corre como root, ver [`seguridad.md`](seguridad.md) sección 2b.
+No eran fallas hipotéticas futuras: vulnerabilidades ya publicadas que no se iban a arreglar nunca. Y era la herramienta con más acceso del VPS — montaba `/` (no `/srv`) y corría como root, detrás de una sola Basic Auth. Ver [`seguridad.md`](seguridad.md) sección 2b.
 
-Está **detenido** desde el 21/10 (`Exited (0)`, parado a mano). No se extrañó.
-
-**Alternativa recomendada, sin instalar nada: SFTP sobre el SSH que ya existe.** Cualquier cliente gráfico (FileZilla, WinSCP, Cyberduck, o el explorador del sistema) con `sftp://root@179.198.127.11` da exactamente la misma ventana de arrastrar archivos, con la credencial de siempre y **cero superficie adicional**. File Browser no ofrecía nada que SSH no diera; solo evitaba abrir otro programa.
-
-Para volver a levantarlo si hiciera falta: `docker start filebrowser`.
+Había quedado apagado desde el 21/10 sin que nadie lo extrañara, lo que confirmó que no hacía falta. El puerto `8080` y el subdominio `files.frodosoft.com.ar` quedaron libres.
 
 Alternativa que sigue disponible como repliegue: acceso solo por túnel SSH (`ssh -L <puerto>:127.0.0.1:<puerto> root@179.198.127.11`). Es la vía de emergencia si algo rompe los subdominios — funciona aunque UFW tenga los puertos cerrados, porque el túnel viaja dentro de la conexión SSH.
 
@@ -232,7 +221,7 @@ JSON de Evolution.
 | 3020 | Facturacion-Web — client (GreenBox) |
 | 3021 | Monitoreos |
 | 4000 | Facturacion-Web — server |
-| 8080 | File Browser |
+| 8080 | *(libre desde el 29/10, lo usaba File Browser)* |
 | 8081 | Evolution API (libre desde el 11/09, lo usaba el esquema admin retirado) |
 | 8978 | CloudBeaver |
 | 9443 | Portainer CE |
@@ -284,12 +273,11 @@ ss -tlnp | grep -v '127.0.0.1\|\[::1\]'    # lo que escucha fuera de loopback
 
 ## 8. Cómo desplegar las herramientas de este repo en el VPS
 
-Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, File Browser, CloudBeaver, relay SMTP, Evolution API). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
+Este repo (`Infra-Notes-VPS-Hostinger`) es la fuente de verdad de los `docker-compose.yml` de las herramientas del VPS (Portainer, CloudBeaver, relay SMTP, Evolution API). Clonarlo en el servidor y levantar cada herramienta desde ahí, en vez de recrear los archivos a mano:
 
 ```bash
 git clone https://github.com/JP-Rev/Infra-Notes-VPS-Hostinger /srv/infra-notes
 cd /srv/infra-notes/vps/portainer && docker compose up -d
-cd /srv/infra-notes/vps/filebrowser && docker compose up -d
 cd /srv/infra-notes/proyectos/facturacion-web-cloudbeaver && docker compose up -d
 
 # Evolution API necesita su .env y la red compartida creada antes:
@@ -317,7 +305,7 @@ WhatsApp y expone una API HTTP, para que cualquier app del VPS mande mensajes
 sin vincular su propio número. Requiere Postgres y Redis propios, incluidos en
 su compose.
 
-⚠️ Corre desde el clon de este repo, igual que Portainer y File Browser, y **no**
+⚠️ Corre desde el clon de este repo, igual que Portainer, y **no**
 desde `/srv/docker/evolution` — esa carpeta fue un primer intento y quedó
 retirada. Las dos tenían el mismo basename, así que Compose las resolvía al
 mismo nombre de proyecto y un `up` desde una podía recrear los contenedores de

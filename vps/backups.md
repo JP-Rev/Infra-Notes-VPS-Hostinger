@@ -604,7 +604,6 @@ La misma auditoría del 21/10 mostró estos volúmenes nombrados, ninguno bajo `
 | `evolution_instances` | Sesión de WhatsApp vinculada | Hay que volver a escanear el QR |
 | `evolution_pg` | Postgres de Evolution API | Historial de la pasarela |
 | `evolution_redis` | Caché | Nada, se regenera |
-| `filebrowser_config`, `filebrowser_database` | Usuarios y config de File Browser | Se reconfigura a mano |
 | `cloudbeaver_..._workspace` | Conexiones guardadas de CloudBeaver | Se recrean |
 | (anónimos de `mail`) | `/etc/postfix`, claves OpenDKIM, cola | El envío va por Mailgun; las claves no se usan |
 
