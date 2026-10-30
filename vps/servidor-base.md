@@ -261,15 +261,103 @@ ss -tlnp | grep -v '127.0.0.1\|\[::1\]'    # lo que escucha fuera de loopback
 ```
 - Los secretos (`JWT_SECRET`, credenciales de base de datos, tokens, etc.) deben mantenerse en archivos `.env` en el servidor y **nunca** incluirse en documentación compartida ni en repositorios.
 
+## 6b. Mantenimiento: actualizaciones y reinicios
+
+### El sistema operativo
+
+`unattended-upgrades` está activo e instala solo las actualizaciones de **seguridad**. El resto se aplica a mano, cada tanto:
+
+```bash
+apt update && apt list --upgradable
+apt upgrade
+```
+
+Los paquetes que quedan sin subir y reaparecen día tras día suelen ser *phased updates*: Canonical los libera por tandas (10%, 25%, 50% de las máquinas) para detectar regresiones. **No se fuerzan, se esperan** — llegan solos en días.
+
+### 🔴 La trampa: instalado no es lo mismo que activo
+
+Un kernel nuevo se instala sin reiniciar, y **el VPS sigue ejecutando el viejo hasta que alguien lo reinicia**. En `apt` figura parchado; en memoria corre el código vulnerable. No hay ningún síntoma: todo anda bien, y por eso nadie se entera.
+
+El sistema deja la pista en un archivo:
+
+```bash
+ls /var/run/reboot-required && cat /var/run/reboot-required.pkgs
+uname -r        # el kernel que corre AHORA, no el instalado
+```
+
+Desde el 30/10, **el mail diario de backup lo avisa solo**: si hay reinicio pendiente, el informe abre con un recuadro ámbar y la sección "Estado del sistema" lo marca en rojo, con los paquetes que lo piden. Se eligió ese canal porque es el único mail de la infraestructura que se lee todos los días.
+
+### Reiniciar el VPS
+
+Reiniciar para el kernel significa cortar las apps de los clientes unos minutos. Es menos dramático de lo que suena, y hay evidencia: el 21/10 una actualización de `docker-ce` reinició el demonio y **los 19 contenedores volvieron solos** gracias a `restart: unless-stopped`, cuatro de ellos reportando `healthy`.
+
+Conviene hacerlo con método:
+
+```bash
+# 1. Antes: que el backup del dia este hecho
+/srv/scripts/backup-all.sh
+
+# 2. Reiniciar
+reboot
+
+# 3. Despues (esperar ~1 min a que vuelva el SSH)
+uname -r                                    # tiene que ser el kernel nuevo
+docker ps --format '{{.Names}}\t{{.Status}}' | sort
+ls /var/run/reboot-required 2>/dev/null || echo "sin reinicio pendiente"
+
+for u in app.frodosoft.com.ar/VanesaRodriguez/ kinetic.frodosoft.com.ar/VanesaRodriguez/ \
+         vetadmin.frodosoft.com.ar/ monitoreos.frodosoft.com.ar/ www.frodosoft.com.ar/; do
+  printf '%-45s %s\n' "$u" "$(curl -s -o /dev/null -w '%{http_code}' "https://$u")"
+done
+```
+
+Todas las apps tienen que volver a `200`. Si alguna no vuelve, el contenedor está ahí: `docker logs <nombre>`.
+
+### Los contenedores NO se actualizan solos
+
+🔴 **`image: loquesea:latest` no significa "siempre la última".** Docker usa la imagen que ya tiene en caché y no vuelve a consultar el registro. Un contenedor con `:latest` puede llevar meses con la misma versión.
+
+```bash
+cd /srv/docker/<stack>
+docker compose pull          # stacks con "image:" (mail, evolution, portainer...)
+docker compose build --pull  # stacks con "build:" (las apps propias)
+docker compose up -d
+```
+
+Si `docker compose pull` dice **"Skipped - No image to be pulled"**, es un stack con `build:`: ahí va la segunda forma.
+
+### CVE-2026-98432 — el caso que motivó todo esto (30/10/2026)
+
+Hostinger avisó por mail de una vulnerabilidad **crítica (CVSS 9.8, prioridad "High" en Ubuntu)**: un *use-after-free* en el manejo IPv4 del kernel, en el camino del handshake TCP. Un socket hijo puede liberarse mientras otra CPU todavía lee sus opciones IP para armar el SYNACK. Permite ejecución remota de código.
+
+| | |
+|---|---|
+| Afecta | Linux desde 4.4 (2016). Casi todas las distribuciones |
+| Ubuntu 24.04 (este VPS) | **Sin fix liberado** al 30/10: el tracker dice *"Vulnerable, work in progress in 6.8.0-149.149"* |
+| Debian | Ya corregido (6.1.190-1 / 6.12.113-1) |
+| Mitigación | Hostinger bloquea el tráfico necesario para explotarlo a nivel de su red, para todos sus VPS |
+| Acción | **Esperar el kernel de Ubuntu**, instalarlo y reiniciar |
+
+Dos cosas que conviene entender para no sobrerreaccionar ni subestimarlo:
+
+- **La superficie acá está acotada a los puertos abiertos.** El código vulnerable corre al procesar un SYN entrante; un paquete que UFW descarta en `INPUT` nunca llega ahí. En este VPS eso es `22`, `80` y `443`, más lo que Docker publique en `0.0.0.0` — hoy, nada (ver sección 6).
+- **No conviene improvisar una regla de firewall propia.** Circulan recetas de `nftables` para descartar paquetes con opciones IP. Una regla mal escrita en un servidor al que solo se entra por SSH se paga caro, y Hostinger ya aplicó la mitigación aguas arriba. El rédito no justifica el riesgo.
+
+**Ubuntu Pro es gratis para uso personal hasta 5 máquinas** e incluye *Livepatch*, que aplica los parches críticos del kernel **sin reiniciar**. Para un VPS con apps de clientes es la diferencia entre coordinar una ventana de corte y no tener que hacerlo. El cliente ya está instalado (`ubuntu-pro-client`); se activa con `pro attach <token>` desde ubuntu.com/pro.
+
+Seguimiento del estado: <https://ubuntu.com/security/CVE-2026-98432>
+
 ## 7. Pendientes generales del VPS
 
-- Endurecer acceso SSH (clave, sin password, fail2ban) — configs escritos y validados, **falta desplegarlos**: ver [`seguridad.md`](seguridad.md) sección 3.
-- Poner Cloudflare Access delante de las herramientas admin (hoy Basic Auth sobre HTTPS, que ya es aceptable) — ver [`seguridad.md`](seguridad.md) sección 2.3.
-- Endurecer SSH (clave, sin password, fail2ban) — ver [`seguridad.md`](seguridad.md) sección 3.
-- Ocultar la IP real y restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4.
+- 🔴 **CVE-2026-98432**: instalar el kernel corregido de Ubuntu y **reiniciar**, cuando Canonical lo libere — ver sección 6b. Mitigado aguas arriba por Hostinger mientras tanto.
+- Endurecer acceso SSH (clave, sin password, fail2ban) — configs escritos y validados, **falta desplegarlos**: ver [`seguridad.md`](seguridad.md) sección 3. ⚠️ Cambia cómo se conecta el cliente SFTP (sección 5).
+- Poner Cloudflare Access delante de las herramientas admin — ahora es el **único** pendiente que cubre el acceso root por web, porque Portainer monta el socket de Docker: ver [`seguridad.md`](seguridad.md) sección 2b.
+- Evaluar *Ubuntu Pro* (gratis hasta 5 máquinas) por *Livepatch*: parches de kernel sin reiniciar — ver sección 6b.
+- Restringir Nginx a los rangos de Cloudflare — ver [`seguridad.md`](seguridad.md) sección 4. ⚠️ Exceptuar el puerto 25 si se despliega el correo.
 - Prueba de restore real desde un backup (nunca se hizo) — ver [`backups.md`](backups.md) sección 12.
 - Activar los snapshots de Hostinger para poder restaurar la máquina entera — ver [`backups.md`](backups.md) sección 10.
-- Desplegar el relay SMTP compartido (Mailgun) — ver sección 9.
+- Limpiar imágenes Docker viejas (~3 GB) — `docker image prune -a`, con los contenedores levantados.
+- Desplegar el servidor de correo propio (poste.io) — ver [`correo.md`](correo.md).
 
 ## 8. Cómo desplegar las herramientas de este repo en el VPS
 

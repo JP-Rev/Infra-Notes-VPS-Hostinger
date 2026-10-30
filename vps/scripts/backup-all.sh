@@ -136,6 +136,21 @@ ULTIMO_DIARIO="$(find "$BACKUP_ROOT/daily" -mindepth 1 -maxdepth 1 -type d 2>/de
 ARCHIVOS_STORAGE="$(find "$BACKUP_ROOT/storage/actual" -type f 2>/dev/null | wc -l)"
 CONFIG_ULTIMO="$(find "$BACKUP_ROOT/config" -name 'config-*.tar.gz' -type f 2>/dev/null | sort | tail -1 | xargs -r basename)"
 
+# --- Reinicio pendiente del sistema ---
+# unattended-upgrades instala el kernel nuevo pero NO reinicia: el VPS sigue
+# ejecutando el viejo hasta que alguien lo haga. Sin este aviso el sistema
+# figura parchado en apt y sigue vulnerable en memoria, sin ningun sintoma.
+# Se agrego a raiz de CVE-2026-98432 (30/10/2026), que es exactamente ese caso.
+# Ver ../servidor-base.md, seccion de mantenimiento.
+KERNEL_ACTUAL="$(uname -r)"
+REBOOT_PKGS=""
+if [[ -f /var/run/reboot-required ]]; then
+    REBOOT_PEND=1
+    REBOOT_PKGS="$(sort -u /var/run/reboot-required.pkgs 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')"
+else
+    REBOOT_PEND=0
+fi
+
 if [[ -n "$FAILED" ]]; then
     SUBJECT="[VPS Backup] FALLO -$FAILED -- $DATE"
     BANNER_CLASE="banner-fallo"; BANNER_ICONO="&#10007;"
@@ -207,6 +222,8 @@ cat <<'CSS'
  .datos td{border:none;padding:4px 8px 4px 0;vertical-align:top}
  .datos .k{color:#6b7580;width:44%}
  pre{background:#f7f8fa;border:1px solid #e3e7eb;border-radius:6px;padding:10px;font-size:11.5px;line-height:1.45;overflow-x:auto;white-space:pre-wrap;word-break:break-all;color:#333}
+ .aviso{margin:16px 0 0;padding:12px 14px;background:#fff6e5;border:1px solid #f0c674;border-left:4px solid #e0a106;border-radius:6px;color:#6b4e00;font-size:13px}
+ .aviso code{background:#f6e4bc;padding:1px 4px;border-radius:3px}
  .pie{margin-top:20px;padding-top:14px;border-top:1px solid #eef1f4;color:#8b949e;font-size:11.5px}
  .pie code{background:#f0f2f5;padding:1px 4px;border-radius:3px}
 </style></head><body><div class="wrap">
@@ -216,6 +233,12 @@ printf '<div class="banner %s"><span class="ico">%s</span><span class="txt">%s</
     "$BANNER_CLASE" "$BANNER_ICONO" "$BANNER_TEXTO" "$HOSTNAME_SHORT" "$FECHA_LARGA"
 
 echo '<div class="cont">'
+
+if [[ "$REBOOT_PEND" -eq 1 ]]; then
+    printf '<div class="aviso"><b>El VPS necesita reiniciarse.</b> Se instalaron actualizaciones que no tienen efecto hasta el reinicio: si una es del kernel, el sistema figura parchado en apt y sigue ejecutando el codigo viejo en memoria. Kernel en ejecucion: <code>%s</code>.%s</div>\n' \
+        "$KERNEL_ACTUAL" \
+        "${REBOOT_PKGS:+ Lo piden: $(printf '%s' "$REBOOT_PKGS" | html_escape).}"
+fi
 
 echo '<h2>Resumen</h2><table><tr><th>Paso</th><th>Estado</th><th>Duracion</th></tr>'
 filas_pasos_html
@@ -236,6 +259,16 @@ printf '<tr><td class="k">Ocupado por backups</td><td>%s</td></tr>\n' "${BACKUP_
 printf '<tr><td class="k">Copias locales</td><td>%s diarias, %s semanales (ultima: %s)</td></tr>\n' \
     "$DIARIOS" "$SEMANALES" "${ULTIMO_DIARIO:-—}"
 printf '<tr><td class="k">Copia externa</td><td>OneDrive, cifrada</td></tr>\n'
+echo '</table>'
+
+echo '<h2>Estado del sistema</h2><table class="datos">'
+printf '<tr><td class="k">Kernel en ejecucion</td><td>%s</td></tr>\n' "$KERNEL_ACTUAL"
+if [[ "$REBOOT_PEND" -eq 1 ]]; then
+    printf '<tr><td class="k">Reinicio pendiente</td><td class="fallo">SI%s</td></tr>\n' \
+        "${REBOOT_PKGS:+ &mdash; $(printf '%s' "$REBOOT_PKGS" | html_escape)}"
+else
+    printf '<tr><td class="k">Reinicio pendiente</td><td class="ok">no</td></tr>\n'
+fi
 echo '</table>'
 
 logs_fallas_html
@@ -268,6 +301,10 @@ TXT="$WORK/cuerpo.txt"
     echo "Configuracion: ${CONFIG_ULTIMO:-—}"
     echo "Disco: $DISCO_USO -- backups ocupan ${BACKUP_TOTAL:-—}"
     echo "Copias locales: $DIARIOS diarias, $SEMANALES semanales (ultima: ${ULTIMO_DIARIO:-—})"
+    echo "Kernel: $KERNEL_ACTUAL"
+    if [[ "$REBOOT_PEND" -eq 1 ]]; then
+        echo "*** EL VPS NECESITA REINICIARSE ***${REBOOT_PKGS:+ -- lo piden: $REBOOT_PKGS}"
+    fi
     if [[ -n "$FAILED" ]]; then
         echo
         echo "DETALLE DE LAS FALLAS"
