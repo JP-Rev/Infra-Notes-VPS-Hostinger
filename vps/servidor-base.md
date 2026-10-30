@@ -274,6 +274,35 @@ apt upgrade
 
 Los paquetes que quedan sin subir y reaparecen día tras día suelen ser *phased updates*: Canonical los libera por tandas (10%, 25%, 50% de las máquinas) para detectar regresiones. **No se fuerzan, se esperan** — llegan solos en días.
 
+### El prompt de `cloud.cfg`: siempre `N`
+
+Cada actualización de `cloud-init` pregunta qué hacer con `/etc/cloud/cloud.cfg`, porque Hostinger lo modificó al aprovisionar el VPS y `apt` no pisa un archivo de configuración editado sin consultar:
+
+```
+*** cloud.cfg (Y/I/N/O/D/Z) [default=N] ?
+```
+
+**La respuesta es `N` (o Enter): conservar el nuestro.** `apt` deja el suyo al lado como `.dpkg-dist` sin tocar nada. La diferencia real, verificada el 30/10:
+
+```yaml
+# El del VPS (Hostinger)      # El que trae Ubuntu
+default_user:                 default_user:
+  name: root                    name: ubuntu
+  lock_passwd: False            lock_passwd: True
+```
+
+Hostinger dejó `root` como usuario por defecto con ingreso por contraseña: es cómo se entra hoy. El resto del diff es solo `arm64` cambiando de lista de arquitecturas, irrelevante en amd64.
+
+Elegir `Y` **no** dejaría a nadie afuera de inmediato —ese bloque solo se usa cuando cloud-init *crea* el usuario, en el primer arranque, y la cuenta `root` ya existe— pero sí importaría al reconstruir la máquina o restaurar un snapshot de Hostinger, donde cloud-init corre de cero. No hay ningún motivo para cambiar la configuración del proveedor por un default genérico.
+
+Para ver el diff antes de decidir, en cualquier momento:
+
+```bash
+diff -u /etc/cloud/cloud.cfg /etc/cloud/cloud.cfg.dpkg-dist
+```
+
+ℹ️ Ese `lock_passwd: False` es, además, el estado que cambiaría el endurecimiento de SSH pendiente ([`seguridad.md`](seguridad.md) sección 3): hoy root entra por contraseña.
+
 ### 🔴 La trampa: instalado no es lo mismo que activo
 
 Un kernel nuevo se instala sin reiniciar, y **el VPS sigue ejecutando el viejo hasta que alguien lo reinicia**. En `apt` figura parchado; en memoria corre el código vulnerable. No hay ningún síntoma: todo anda bien, y por eso nadie se entera.
