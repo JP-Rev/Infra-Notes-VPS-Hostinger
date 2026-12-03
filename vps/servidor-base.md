@@ -57,6 +57,7 @@ Sitios configurados en `/etc/nginx/sites-available/` (copia versionada en [`../n
 | `kinetic-frodosoft` | `/etc/nginx/sites-available/kinetic-frodosoft` | Kinetic, una ruta por cliente (`kinetic.frodosoft.com.ar/<slug>/`) — ver `../proyectos/kinetic.md` |
 | `vetadmin-frodosoft` | `/etc/nginx/sites-available/vetadmin-frodosoft` | Vet-Admin (`vetadmin.frodosoft.com.ar/`) — ver `../proyectos/vet-admin.md` |
 | `monitoreos-frodosoft` | `/etc/nginx/sites-available/monitoreos-frodosoft` | Monitoreos (`monitoreos.frodosoft.com.ar/`) — ver `../proyectos/monitoreos.md` |
+| `pedidosaxion-com-ar` | `/etc/nginx/sites-available/pedidosaxion-com-ar` | Pedidos Axion (`pedidosaxion.com.ar/`, con `www` → sin `www`). **Dominio propio**: usa `snippets/ssl-origen-pedidosaxion.conf`, no el snippet compartido — ver `../proyectos/pedidosaxion.md` |
 | `admin-portainer` | `/etc/nginx/sites-available/admin-portainer` | Portainer (`portainer.frodosoft.com.ar`) — ver sección 5 |
 | `admin-cloudbeaver` | `/etc/nginx/sites-available/admin-cloudbeaver` | CloudBeaver (`db.frodosoft.com.ar`) — ver sección 5 |
 | `correo-frodosoft` | `/etc/nginx/sites-available/correo-frodosoft` | Webmail de poste.io (`correo.frodosoft.com.ar`) — ver [`correo.md`](correo.md). **Sin desplegar** |
@@ -76,6 +77,13 @@ Retiradas las rutas legacy `/kinetic/<slug>/` que vivían dentro de `facturacion
 El certificado de origen es **wildcard** (`frodosoft.com.ar` y
 `*.frodosoft.com.ar`), así que un subdominio nuevo **no necesita emitir ni
 copiar ningún certificado**: alcanza con el DNS y el sitio de Nginx.
+
+⚠️ Esto vale para **subdominios de `frodosoft.com.ar`**. Para un **dominio
+propio** hay que emitir un certificado Origin para ese dominio y darle su
+propio snippet TLS: el wildcard no lo cubre. El procedimiento completo
+(delegación en NIC.ar incluida) está en el repo de Pedidos Axion,
+`docs/migracion-vps.md` sección 9, y resumido en
+[`../proyectos/pedidosaxion.md`](../proyectos/pedidosaxion.md) sección 6.
 
 1. En Cloudflare, `CNAME` del subdominio a `frodosoft.com.ar`, **proxied**
    (nube naranja).
@@ -220,6 +228,7 @@ JSON de Evolution.
 | 3011 | Kinetic — segunda instancia |
 | 3020 | Facturacion-Web — client (GreenBox) |
 | 3021 | Monitoreos |
+| 3022 | Pedidos Axion — web (el server no publica puerto) |
 | 4000 | Facturacion-Web — server |
 | 8080 | *(libre desde el 29/10, lo usaba File Browser)* |
 | 8081 | Evolution API (libre desde el 11/09, lo usaba el esquema admin retirado) |

@@ -2,6 +2,14 @@
 
 Documento de referencia único para **cualquier app alojada en este VPS** (Facturacion-Web/Frodosoft, Kinetic, Vet-Admin, Monitoreos, o una futura) que necesite mandar mail transaccional (recuperación de contraseña, notificaciones, etc.). Si estás en la sesión de Claude Code de una de esas apps y necesitás mandar un mail, **esto es lo que necesitás saber, no hace falta reinventar nada por app**.
 
+> **Excepción: Pedidos Axion no usa este relay.** Sus mails tienen que salir de
+> `rivaras-a@rivara.com.ar` (requisito del cliente) y este relay solo puede mandar desde
+> `@mail.frodosoft.com.ar`, así que esa app habla directo con el SMTP de Microsoft 365 de esa
+> casilla, autenticada. Es la única con un secreto en su `.env`. Tiene fecha de vencimiento:
+> Microsoft apaga la autenticación básica de SMTP AUTH a fin de diciembre de 2026 — ver
+> [`../proyectos/pedidosaxion.md`](../proyectos/pedidosaxion.md) sección 11. Si en algún momento
+> se quiere unificar, el camino es dar de alta el dominio de Rivara en Mailgun.
+
 ## Qué es
 
 Un contenedor Postfix (`boky/postfix`) corriendo en `/srv/docker/mail` que actúa de "smart host": recibe mail por SMTP simple desde cualquier proceso del VPS y lo reenvía autenticado hacia Mailgun. Así ninguna app necesita guardar las credenciales de Mailgun por separado — solo le habla al relay.

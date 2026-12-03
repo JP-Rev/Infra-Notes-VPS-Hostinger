@@ -15,7 +15,7 @@ Cada proyecto alojado se ubica bajo `/srv`, siguiendo esta estructura:
 
 Un **Nginx** instalado directamente en el sistema operativo (fuera de Docker) actúa como reverse proxy único hacia todos los proyectos. Cada contenedor publica sus puertos únicamente en `127.0.0.1` (loopback); solo Nginx expone los puertos 80/443 hacia Internet.
 
-Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudflare, proxied, modo SSL/TLS **Full (strict)** desde el 31/08), y dentro de cada subdominio, **una ruta `/<slug>` por cliente** cuando la app es multiempresa. Ver [`plan-multiempresa-y-backups.md`](plan-multiempresa-y-backups.md) y [`vps/seguridad.md`](vps/seguridad.md).
+Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudflare, proxied, modo SSL/TLS **Full (strict)** desde el 31/08), y dentro de cada subdominio, **una ruta `/<slug>` por cliente** cuando la app es multiempresa. La excepción es **Pedidos Axion**, que tiene dominio propio (`pedidosaxion.com.ar`, registrado en NIC.ar) y por lo tanto certificado Origin y snippet TLS propios: el wildcard de frodosoft no cubre otro dominio. Ver [`plan-multiempresa-y-backups.md`](plan-multiempresa-y-backups.md) y [`vps/seguridad.md`](vps/seguridad.md).
 
 ## Documentos
 
@@ -25,6 +25,7 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 - [`proyectos/kinetic.md`](proyectos/kinetic.md) — Kinetic: modelo de referencia multiempresa (DB y stack Docker por cliente).
 - [`proyectos/vet-admin.md`](proyectos/vet-admin.md) — Vet-Admin: estado actual (instancia única) y pendiente de multiempresa.
 - [`proyectos/monitoreos.md`](proyectos/monitoreos.md) — Monitoreos: monitoreo semanal de lotes agrícolas (Compañía Agrícola Rivara). Un solo contenedor, PWA, fotos en disco; incluye las advertencias de SQLite (nunca bind-montear el `.db`) y la migración desde la intranet.
+- [`proyectos/pedidosaxion.md`](proyectos/pedidosaxion.md) — Pedidos Axion: pedidos de la tienda/cafetería de la estación Axion (cliente de Rivara). **La excepción del VPS en dos cosas**: es la única con dominio propio (y por eso con certificado Origin y snippet TLS propios) y la única que no usa el relay de mail compartido. También la única que se usa sin cuenta.
 - [`vps/mail.md`](vps/mail.md) — relay SMTP compartido (Mailgun) para que **cualquier app** del VPS mande mail (recuperación de contraseña, notificaciones). Ya lo usan las cuatro apps. Documento de referencia enlazado desde el `CLAUDE.md` de cada una.
 - [`vps/correo.md`](vps/correo.md) — servidor de correo propio (poste.io) para los buzones `contacto@`, `jpreale@` y `soporte@`. **Planificado, sin desplegar.** Distinto del relay: este además recibe.
 - [`vps/evolution.md`](vps/evolution.md) — Evolution API: pasarela de WhatsApp compartida para que **cualquier app** del VPS mande mensajes (recordatorios, notificaciones). Mismo esquema que el relay de mail: servicio propio + red Docker compartida.
@@ -40,6 +41,7 @@ Esquema de dominio: **un subdominio de `frodosoft.com.ar` por app** (vía Cloudf
 | Kinetic | `/srv/docker/kinetic` | `https://kinetic.frodosoft.com.ar/<slug>/` | Multiempresa real (DB por cliente) — ver [detalle](proyectos/kinetic.md) |
 | Vet-Admin | `/srv/docker/vet-admin` | `https://vetadmin.frodosoft.com.ar/` | Instancia única, pendiente multiempresa — ver [detalle](proyectos/vet-admin.md) |
 | Monitoreos | `/srv/docker/monitoreos-rivara` | `https://monitoreos.frodosoft.com.ar/` | Instancia única (Compañía Agrícola Rivara), un solo contenedor (Express sirve front + API) — ver [detalle](proyectos/monitoreos.md) |
+| Pedidos Axion | `/srv/docker/pedidosaxion` | `https://pedidosaxion.com.ar/` | Instancia única (tienda/cafetería Axion, cliente de Rivara), dos contenedores (Nginx + FastAPI). **Dominio propio**, no subdominio de frodosoft — ver [detalle](proyectos/pedidosaxion.md) |
 
 Al incorporar nuevos proyectos al VPS, documentarlos con el mismo esquema en `proyectos/<nombre-proyecto>.md` y agregarlos a esta tabla.
 
